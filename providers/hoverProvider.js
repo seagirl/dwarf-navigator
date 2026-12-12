@@ -34,7 +34,7 @@ class DwarfModelHoverProvider {
             const textBeforeWord = line.substring(0, wordRange.start.character);
 
             // model('...')->methodName / repository('...')->methodName etc.
-            const dslMethodPattern = new RegExp(`(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)\\s*->\\s*\\w*$`);
+            const dslMethodPattern = new RegExp(`\\b(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)\\s*->\\s*\\w*$`);
             const methodMatch = textBeforeWord.match(dslMethodPattern);
 
             if (methodMatch) {
@@ -53,7 +53,7 @@ class DwarfModelHoverProvider {
 
             // DSL キーワード経由のメソッド: db->find_or_create, session->param など
             const dslKeywordNames = Array.from(DSL_KEYWORD_NAMES).join('|');
-            const dslKeywordMethodPattern = new RegExp(`(${dslKeywordNames})\\s*->\\s*\\w*$`);
+            const dslKeywordMethodPattern = new RegExp(`\\b(${dslKeywordNames})\\s*->\\s*\\w*$`);
             const dslKeywordMethodMatch = textBeforeWord.match(dslKeywordMethodPattern);
 
             if (dslKeywordMethodMatch) {
@@ -95,7 +95,7 @@ class DwarfModelHoverProvider {
             }
 
             // self->methodName
-            const selfMatch = textBeforeWord.match(/self\s*->\s*\w*$/);
+            const selfMatch = textBeforeWord.match(/\bself\s*->\s*\w*$/);
             if (selfMatch) {
                 const packageName = this.extractPackageName(document);
                 if (packageName) {
@@ -111,7 +111,7 @@ class DwarfModelHoverProvider {
         }
 
         // model('...') / repository('...') 自体のホバー
-        const dslPattern = new RegExp(`(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)`, 'g');
+        const dslPattern = new RegExp(`\\b(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)`, 'g');
         let match;
         while ((match = dslPattern.exec(line)) !== null) {
             const matchStart = match.index;

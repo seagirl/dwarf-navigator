@@ -23,7 +23,7 @@ class DwarfModelCompletionProvider {
         const dslFuncNames = Object.keys(classMap).join('|');
 
         // パターン1: model('Auth')-> / repository('Order')-> メソッド補完
-        const methodPattern = new RegExp(`(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)\\s*->\\s*(\\w*)$`);
+        const methodPattern = new RegExp(`\\b(${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\2\\s*\\)\\s*->\\s*(\\w*)$`);
         const methodMatch = textBeforeCursor.match(methodPattern);
         if (methodMatch) {
             const funcName = methodMatch[1];
@@ -93,10 +93,10 @@ class DwarfModelCompletionProvider {
         }
 
         // パターン3: model('...') / repository('...') クラス名補完
-        const dslCallPattern = new RegExp(`(${dslFuncNames})\\s*\\(\\s*`, 'g');
+        const dslCallPattern = new RegExp(`\\b(${dslFuncNames})\\s*\\(\\s*`, 'g');
         let match;
         while ((match = dslCallPattern.exec(line)) !== null) {
-            const funcName = match[0].match(new RegExp(`(${dslFuncNames})`))[1];
+            const funcName = match[0].match(new RegExp(`\\b(${dslFuncNames})`))[1];
             const prefix = classMap[funcName];
             const endPos = match.index + match[0].length;
             if (endPos < line.length && (line[endPos] === "'" || line[endPos] === '"')) {

@@ -43,7 +43,7 @@ class DwarfModelDefinitionProvider {
         if (selfDef) return selfDef;
 
         // model('Auth') / repository('Order') 自体
-        const dslPattern = new RegExp(`(?:${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\1\\s*\\)`, 'g');
+        const dslPattern = new RegExp(`\\b(?:${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\1\\s*\\)`, 'g');
         let match;
         while ((match = dslPattern.exec(line)) !== null) {
             const matchStart = match.index;
@@ -251,7 +251,7 @@ class DwarfModelDefinitionProvider {
 
         const methodName = document.getText(wordRange);
         const textBeforeWord = line.substring(0, wordRange.start.character);
-        const pattern = new RegExp(`(?:${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\1\\s*\\)\\s*->\\s*\\w*$`);
+        const pattern = new RegExp(`\\b(?:${dslFuncNames})\\s*\\(\\s*(['"])([^'"]+)\\1\\s*\\)\\s*->\\s*\\w*$`);
 
         let match = textBeforeWord.match(pattern);
         if (!match && position.line > 0) {
@@ -260,7 +260,7 @@ class DwarfModelDefinitionProvider {
         }
 
         if (match) {
-            const funcName = match[0].match(new RegExp(`(${dslFuncNames})`))[1];
+            const funcName = match[0].match(new RegExp(`\\b(${dslFuncNames})`))[1];
             const prefix = classMap[funcName];
             return this.resolveDslMethodDefinition(prefix, match[2], methodName);
         }
@@ -280,7 +280,7 @@ class DwarfModelDefinitionProvider {
 
         // DSL キーワード名のパターン (db, session, req, etc.)
         const dslKeywordNames = Array.from(DSL_KEYWORD_NAMES).join('|');
-        const pattern = new RegExp(`(${dslKeywordNames})\\s*->\\s*\\w*$`);
+        const pattern = new RegExp(`\\b(${dslKeywordNames})\\s*->\\s*\\w*$`);
 
         let match = textBeforeWord.match(pattern);
         if (!match && position.line > 0) {
@@ -337,7 +337,7 @@ class DwarfModelDefinitionProvider {
 
         const methodName = document.getText(wordRange);
         const textBeforeWord = line.substring(0, wordRange.start.character);
-        const selfPattern = /self\s*->\s*\w*$/;
+        const selfPattern = /\bself\s*->\s*\w*$/;
 
         let match = textBeforeWord.match(selfPattern);
         if (!match && position.line > 0) {

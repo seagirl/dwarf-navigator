@@ -445,6 +445,9 @@ Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 また�
 
 ## バージョン履歴
 
+### 0.10.1 (2026-12-12)
+- `param("customer")` の末尾が `m("customer")` として DSL 関数に誤判定される問題を修正。DSL 関数名・DSL キーワード・`self` のパターンに単語境界を追加
+
 ### 0.10.0 (2026-12-12)
 - LSP サーバー (`server/server.js`) を追加。Helix など LSP クライアントから定義ジャンプ・ホバー・補完を利用可能に
 - npm パッケージ `dwarf-navigator` として公開 (`dwarf-navigator-lsp` コマンド)。ライセンスを Dwarf 本体と同じ Perl ライセンスとして明記
