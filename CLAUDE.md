@@ -35,7 +35,7 @@ Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報�
 - document は `getText(range?)` / `lineAt(n).text` / `getWordRangeAtPosition(pos, regex?)` / `uri.fsPath` だけを使う (VSCode の TextDocument と `core/document.js` の両方が満たす)
 - VSCode 無しの動作確認は bun/node で `core/workspace.setWorkspace` → providers を直接呼ぶ。LSP は `node server/server.js --stdio` に JSON-RPC を流す
 - パッケージはルート 1 つ。LSP 用の依存 (`vscode-languageserver`, `vscode-languageserver-textdocument`) はルートの `dependencies`。ロックファイルは置かない
-- npm に入るものは `package.json` の `files` で管理 (`logo.png` / `CLAUDE.md` / `build-vsix.sh` は入れない)。vsix は `.vscodeignore` で `server/` と `node_modules/` を除外し、`vsce publish --no-dependencies` で公開する
+- npm と vsix に入るものは `package.json` の `files` で管理 (`CLAUDE.md` / `build-vsix.sh` / `node_modules` は入れない)。vsce は `.vscodeignore` と `files` を併用できないので `.vscodeignore` は置かない。Marketplace 公開は `vsce publish --no-dependencies` (LSP 用の依存を vsix に同梱しない)
 - `build-vsix.sh` はローカル確認用。`core` と `adapters` をコピーする
 - ライセンスは Dwarf 本体と同じ Perl ライセンス (`(Artistic-1.0-Perl OR GPL-1.0-or-later)`)。`LICENSE` は perlartistic / perlgpl の原文から生成
 

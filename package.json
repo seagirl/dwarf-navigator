@@ -48,7 +48,8 @@
     "extension.js",
     "README.md",
     "INSTALL.md",
-    "LICENSE"
+    "LICENSE",
+    "logo.png"
   ],
   "contributes": {
     "configuration": [
