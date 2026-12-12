@@ -40,9 +40,13 @@
 
    [[language]]
    name = "perl"
-   language-servers = ["dwarf-navigator", "perlnavigator"]
+   language-servers = [
+     "dwarf-navigator",
+     { name = "perlnavigator", except-features = ["goto-definition", "goto-declaration", "goto-type-definition", "goto-implementation"] },
+   ]
    ```
    `config` のキーは VSCode の設定と同じです (`appPrefix`, `libBasePath`, `ctags.*`)。`libBasePath` はプロジェクトルートからの相対パスです。
+   Perl Navigator を併用する場合は、定義ジャンプの候補が重複しないよう `except-features` で Perl Navigator から goto 系を外します (診断・フォーマット・補完はそのまま使えます)。
 
 3. プロジェクトルートで `hx` を起動し、`.pm` ファイルを開く
 
@@ -72,9 +76,9 @@
    - `lib/App/Model/Auth.pm` が実際に存在するか
    - 設定 `dwarfNavigator.libBasePath` がプロジェクトルートからの相対パスとして正しいか
 
-3. **他の Perl 拡張との優先順位**
-   - VSCode は複数の拡張が返した定義をまとめて表示します。Perl Navigator など他の拡張が別の場所を返している場合は候補として並びます
-   - Helix は `language-servers` に並べた順に結果を採用します
+3. **Perl Navigator との重複・競合**
+   - VSCode は複数の拡張が返した定義をまとめて表示します。Perl Navigator が別の場所を返している場合は候補として並びます。dwarf-navigator が解決できた箇所では dwarf-navigator の候補が正しい方です
+   - Helix で同じ場所の候補が 2 つ出る場合は、Perl Navigator から goto 系が外れていません。`languages.toml` の `except-features` を確認してください (README「Perl Navigator との共存」参照)
 
 ### ctags の定義ジャンプが古い場所を指す
 

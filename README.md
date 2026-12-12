@@ -368,6 +368,41 @@ db->  # ← ここで候補が表示される
 | `dwarfNavigator.ctags.completion` | `true` | ctags によるオートコンプリートを有効にする |
 | `dwarfNavigator.ctags.extraArgs` | `""` | ctags に渡す追加引数 |
 
+## Perl Navigator との共存
+
+dwarf-navigator は Dwarf DSL の解釈に特化しているので、一般の Perl の診断 (構文チェック・perlcritic)・フォーマット・シンボル情報は [Perl Navigator](https://github.com/bscan/PerlNavigator) に任せ、両方を入れて使うのが前提です。役割分担は次のとおりです。
+
+| 機能 | dwarf-navigator | Perl Navigator |
+|---|---|---|
+| `model('Auth')->check` 等の DSL 経由の定義ジャンプ・ホバー・補完 | ○ | × (別のクラスの同名メソッドに飛ぶことがある) |
+| `self->method` / DSL キーワード / Validator / `App::Constant` | ○ | × |
+| 一般の Perl シンボル (ctags フォールバック) | ○ | ○ |
+| 構文チェック・perlcritic・フォーマット | × | ○ |
+
+### VSCode
+
+両方の拡張を有効にしておくだけで使えます。VSCode は複数の拡張が返した定義をまとめて表示し、同じ場所は 1 つにまとめるので、通常は重複しません。
+
+Perl Navigator が別の場所 (間違ったクラスの同名メソッドなど) を返した場合は、ピークウィンドウに候補が並びます。dwarf-navigator が解決できた箇所では dwarf-navigator の候補が正しい方です。
+
+### Helix
+
+Helix は定義ジャンプの結果を全サーバーから集めて並べるため、両方を単純に並べると同じ場所の候補が 2 つ出ます。`except-features` で Perl Navigator から goto 系を外し、定義ジャンプは dwarf-navigator に任せてください。
+
+```toml
+[[language]]
+name = "perl"
+language-servers = [
+  "dwarf-navigator",
+  { name = "perlnavigator", except-features = ["goto-definition", "goto-declaration", "goto-type-definition", "goto-implementation"] },
+]
+```
+
+- ホバーは先頭のサーバーの結果が使われるので、`dwarf-navigator` を先に書きます。dwarf-navigator が結果を返さない箇所は Perl Navigator のホバーが出ます
+- 補完は両方の候補がマージされます
+- 診断・フォーマットは Perl Navigator のものがそのまま効きます
+- dwarf-navigator が解決できない一般の Perl シンボルへのジャンプは、dwarf-navigator の ctags フォールバックが拾います。それでも足りなければ、`except-features` を外して重複を許容する選択もできます
+
 ## Helix など他エディタでの利用 (LSP サーバー)
 
 同じロジックを LSP サーバーとしても提供します。Helix のようにプラグイン機構を持たず LSP だけを話すエディタから使えます。
@@ -388,13 +423,16 @@ config = { dwarfNavigator = { appPrefix = "App", libBasePath = "app/lib" } }
 
 [[language]]
 name = "perl"
-language-servers = ["dwarf-navigator", "perlnavigator"]
+language-servers = [
+  "dwarf-navigator",
+  { name = "perlnavigator", except-features = ["goto-definition", "goto-declaration", "goto-type-definition", "goto-implementation"] },
+]
 ```
 
 - `config` の内容は `initializationOptions` と `workspace/configuration` で渡され、設定キーは VSCode と同じです (`appPrefix`, `libBasePath`, `ctags.enabled`, `ctags.path`, `ctags.tagFile`, `ctags.autoGenerate`, `ctags.completion`, `ctags.extraArgs`)。`ctags = { enabled = false }` のような入れ子でも、`"ctags.enabled" = false` のようなフラットなキーでも受け付けます
 - ワークスペースルートは `workspaceFolders` (無ければ `rootUri`) の先頭です。Helix ではプロジェクトルートで起動してください
 - 提供する機能は定義ジャンプ (`gd`)、ホバー (`space + k`)、補完 (トリガー文字 `'` `"` `>`) です
-- Perl Navigator など他の LSP と併用できます。Helix は `language-servers` に並べた順に結果を採用します
+- Perl Navigator との併用方法は [Perl Navigator との共存](#perl-navigator-との共存) を参照してください
 - チェックアウトしたソースから使う場合は、ルートで `npm install` した上で `command = "node"`, `args = ["/path/to/dwarf-navigator/server/server.js", "--stdio"]` と書きます
 
 ### 動作確認
@@ -444,6 +482,10 @@ dwarf-navigator-lsp --stdio
 Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 または GNU GPL 1 以降の選択) で配布します。詳細は [LICENSE](./LICENSE) を参照してください。
 
 ## バージョン履歴
+
+### 0.10.2 (2026-12-13)
+- 保存時の ctags 増分更新で、そのファイルの既存エントリを消さずに追記していたため定義ジャンプの候補が重複する問題を修正 (`$self->validate` などの ctags フォールバック)。タグ読み込み時の重複排除も追加
+- README に「Perl Navigator との共存」の節を追加。Helix では `except-features` で Perl Navigator から goto 系を外して定義ジャンプの重複を防ぐ
 
 ### 0.10.1 (2026-12-12)
 - `param("customer")` の末尾が `m("customer")` として DSL 関数に誤判定される問題を修正。DSL 関数名・DSL キーワード・`self` のパターンに単語境界を追加

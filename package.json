@@ -2,7 +2,7 @@
   "name": "dwarf-navigator",
   "displayName": "Dwarf DSL Navigator",
   "description": "Navigation, hover info, and autocompletion for Dwarf DSL framework with Teng plugin support",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "publisher": "s2factory",
   "icon": "logo.png",
   "license": "(Artistic-1.0-Perl OR GPL-1.0-or-later)",
