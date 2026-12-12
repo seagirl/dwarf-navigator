@@ -1,0 +1,5 @@
+server/**
+node_modules/**
+CLAUDE.md
+build-vsix.sh
+**/*.vsix

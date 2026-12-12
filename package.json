@@ -1,0 +1,121 @@
+{
+  "name": "dwarf-navigator",
+  "displayName": "Dwarf DSL Navigator",
+  "description": "Navigation, hover info, and autocompletion for Dwarf DSL framework with Teng plugin support",
+  "version": "0.10.0",
+  "publisher": "s2factory",
+  "icon": "logo.png",
+  "license": "(Artistic-1.0-Perl OR GPL-1.0-or-later)",
+  "author": "Takuho Yoshizu <yoshizu@s2factory.co.jp>",
+  "homepage": "https://github.com/seagirl/dwarf-navigator#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seagirl/dwarf-navigator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/seagirl/dwarf-navigator/issues"
+  },
+  "keywords": [
+    "perl",
+    "dwarf",
+    "lsp",
+    "language-server",
+    "helix",
+    "vscode"
+  ],
+  "engines": {
+    "vscode": "^1.60.0",
+    "node": ">=18"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:perl"
+  ],
+  "main": "./extension.js",
+  "bin": {
+    "dwarf-navigator-lsp": "server/server.js"
+  },
+  "files": [
+    "server/server.js",
+    "core/",
+    "adapters/",
+    "providers/",
+    "utils.js",
+    "constants.js",
+    "ctagsManager.js",
+    "extension.js",
+    "README.md",
+    "INSTALL.md",
+    "LICENSE"
+  ],
+  "contributes": {
+    "configuration": [
+      {
+        "title": "General",
+        "order": 1,
+        "properties": {
+          "dwarfNavigator.appPrefix": {
+            "type": "string",
+            "default": "App",
+            "description": "Application namespace prefix (e.g., App)",
+            "order": 1
+          },
+          "dwarfNavigator.libBasePath": {
+            "type": "string",
+            "default": "app/lib",
+            "description": "Base path for library files relative to workspace root",
+            "order": 2
+          }
+        }
+      },
+      {
+        "title": "ctags",
+        "order": 2,
+        "properties": {
+          "dwarfNavigator.ctags.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "ctags による定義ジャンプを有効にする",
+            "order": 1
+          },
+          "dwarfNavigator.ctags.completion": {
+            "type": "boolean",
+            "default": true,
+            "description": "ctags によるオートコンプリートを有効にする",
+            "order": 2
+          },
+          "dwarfNavigator.ctags.autoGenerate": {
+            "type": "boolean",
+            "default": true,
+            "description": "activate 時・保存時にタグを自動生成する",
+            "order": 3
+          },
+          "dwarfNavigator.ctags.path": {
+            "type": "string",
+            "default": "ctags",
+            "description": "ctags コマンドのパス",
+            "order": 4
+          },
+          "dwarfNavigator.ctags.tagFile": {
+            "type": "string",
+            "default": ".vstags",
+            "description": "タグファイルのパス (ワークスペースルートからの相対パス)",
+            "order": 5
+          },
+          "dwarfNavigator.ctags.extraArgs": {
+            "type": "string",
+            "default": "",
+            "description": "ctags に渡す追加引数",
+            "order": 6
+          }
+        }
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.16"
+  }
+}

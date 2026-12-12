@@ -1,0 +1,61 @@
+# dwarf-navigator VSCode 拡張 / LSP サーバー (v0.10.0)
+
+Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報・オートコンプリートを提供。同じロジックを `server/server.js` から LSP サーバーとしても提供する (Helix 等向け)。
+
+## ファイル構成
+
+| ファイル | 役割 |
+|---|---|
+| `extension.js` | VSCode エントリポイント。`core/workspace` にルートと設定を流し込み、`adapters/vscode` 経由で3つのプロバイダーを登録。トリガー文字: `'`, `"`, `>` |
+| `server/server.js` | LSP エントリポイント (stdio)。`vscode-languageserver` で同期した本文から `core/document` のシムを組み、`adapters/lsp` 経由でプロバイダーを呼ぶ。`#!/usr/bin/env node` 付きで npm の `bin` (`dwarf-navigator-lsp`) になる |
+| `core/workspace.js` | ワークスペースルート・設定・`asRelativePath` の保持。エディタ非依存 |
+| `core/document.js` | TextDocument シム。`getText` / `lineAt` / `getWordRangeAtPosition` (VSCode の既定 wordPattern を再現) |
+| `core/results.js` | プロバイダーが返す素のデータ型 (`location`, `MarkdownBuilder`, `hover`, `completionItem`) |
+| `adapters/vscode.js` | 素のデータ → `vscode.Location` / `Hover` / `CompletionItem` |
+| `adapters/lsp.js` | 素のデータ → LSP の Location / Hover / CompletionItem (`textEdit`, `insertTextFormat`) |
+| `ctagsManager.js` | ctags の生成・読み込み・検索。設定とルートは `core/workspace` から取る |
+| `constants.js` | DSL キーワード定義 (67個+)、クラス/型マッピング (`DSL_RETURN_TYPE_MAP`, `DSL_CLASS_FUNCTION_MAP`) |
+| `utils.js` | コアロジック (約600行)。クラス解決、メソッド抽出、args パース、プラグイン検出 |
+| `providers/definitionProvider.js` | 定義ジャンプ。6パターン: DSLメソッド/DSLキーワードメソッド/self/DSLクラス/DSLキーワード/Validator。`vscode` を require せず素のデータを返す |
+| `providers/hoverProvider.js` | ホバー情報。メソッドシグネチャと引数表示。`{ markdown }` を返す |
+| `providers/completionProvider.js` | オートコンプリート。4パターン: DSLメソッド/DSLキーワードメソッド/クラス名/DSLキーワード。kind は文字列、snippet は `isSnippet` |
+
+## 拡張機能の設定
+
+```json
+{
+  "dwarfNavigator.modelPrefix": "App::Model::",
+  "dwarfNavigator.libBasePath": "app/lib"
+}
+```
+
+## 開発時の注意
+
+- providers / utils / ctagsManager / core は `vscode` を require しない。エディタ依存は `extension.js` と `adapters/` にだけ置く
+- document は `getText(range?)` / `lineAt(n).text` / `getWordRangeAtPosition(pos, regex?)` / `uri.fsPath` だけを使う (VSCode の TextDocument と `core/document.js` の両方が満たす)
+- VSCode 無しの動作確認は bun/node で `core/workspace.setWorkspace` → providers を直接呼ぶ。LSP は `node server/server.js --stdio` に JSON-RPC を流す
+- パッケージはルート 1 つ。LSP 用の依存 (`vscode-languageserver`, `vscode-languageserver-textdocument`) はルートの `dependencies`。ロックファイルは置かない
+- npm に入るものは `package.json` の `files` で管理 (`logo.png` / `CLAUDE.md` / `build-vsix.sh` は入れない)。vsix は `.vscodeignore` で `server/` と `node_modules/` を除外し、`vsce publish --no-dependencies` で公開する
+- `build-vsix.sh` はローカル確認用。`core` と `adapters` をコピーする
+- ライセンスは Dwarf 本体と同じ Perl ライセンス (`(Artistic-1.0-Perl OR GPL-1.0-or-later)`)。`LICENSE` は perlartistic / perlgpl の原文から生成
+
+- 対象言語は Perl (`.pm`, `.pl`)
+- `args { ... }` ブロックの解析で引数情報を抽出する仕組み (Data::Validator 形式)
+- プラグインメソッド対応: `__PACKAGE__->load_plugin('Name')` を検出して解決
+- 継承チェーン: `use parent`, `use base`, `extends` を再帰的に辿る
+- クラスファイル検索パス: `app/lib` と `app/local/lib/perl5`
+- 循環参照防止に `visited` Set を使用
+- `Dwarf::Accessor` の `ro` / `rw` アクセサもメソッド定義として認識
+
+## 新しい DSL キーワードの追加手順
+
+1. `constants.js` の `DWARF_DSL_KEYWORDS` 配列にエントリを追加
+2. `returnType` を指定すると `DSL_RETURN_TYPE_MAP` に自動登録される
+3. 型マップに登録されると、補完・ホバー・定義ジャンプが自動的に動作する
+4. `package.json` のバージョンを更新
+5. `README.md` のバージョン履歴に差分を記載
+
+## コミュニケーション方針
+
+- コード変更後は、把握した内容や変更内容のサマリーを必ず伝える
+- README への差分記載を忘れない

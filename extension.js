@@ -1,0 +1,52 @@
+/**
+ * VSCode Extension: Dwarf DSL Model Navigator
+ *
+ * Dwarf DSL の model('Auth') から App::Model::Auth への
+ * ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能
+ */
+
+const vscode = require('vscode');
+const DwarfModelDefinitionProvider = require('./providers/definitionProvider');
+const DwarfModelHoverProvider = require('./providers/hoverProvider');
+const DwarfModelCompletionProvider = require('./providers/completionProvider');
+const ctagsManager = require('./ctagsManager');
+const workspace = require('./core/workspace');
+const { DefinitionAdapter, HoverAdapter, CompletionAdapter } = require('./adapters/vscode');
+
+const PERL_SELECTOR = { scheme: 'file', language: 'perl' };
+
+function activate(context) {
+    console.log('Dwarf Navigator is now active!');
+
+    workspace.setWorkspace({
+        rootPath: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null,
+        getSetting: (key) => vscode.workspace.getConfiguration('dwarfNavigator').get(key),
+    });
+
+    context.subscriptions.push(
+        vscode.languages.registerDefinitionProvider(PERL_SELECTOR, new DefinitionAdapter(new DwarfModelDefinitionProvider())),
+        vscode.languages.registerHoverProvider(PERL_SELECTOR, new HoverAdapter(new DwarfModelHoverProvider())),
+        vscode.languages.registerCompletionItemProvider(PERL_SELECTOR, new CompletionAdapter(new DwarfModelCompletionProvider()), "'", '"', '>')
+    );
+
+    // ctags: 既存のタグファイルがあれば即ロード、なければ生成
+    ctagsManager.initFromExistingTags();
+    ctagsManager.generateTags();
+
+    // Perl ファイル保存時にタグをインクリメンタル更新
+    context.subscriptions.push(
+        vscode.workspace.onDidSaveTextDocument((document) => {
+            if (document.languageId === 'perl') {
+                ctagsManager.generateTags(true, document.uri.fsPath);
+            }
+        })
+    );
+
+    vscode.window.showInformationMessage('Dwarf Navigator activated!');
+}
+
+function deactivate() {
+    console.log('Dwarf Navigator deactivated');
+}
+
+module.exports = { activate, deactivate };
