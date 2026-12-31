@@ -17,6 +17,8 @@ const ctagsManager = require('../ctagsManager');
 const DwarfModelDefinitionProvider = require('../providers/definitionProvider');
 const DwarfModelHoverProvider = require('../providers/hoverProvider');
 const DwarfModelCompletionProvider = require('../providers/completionProvider');
+const XslateDefinitionProvider = require('../providers/xslateDefinitionProvider');
+const xslate = require('../xslate');
 
 const SECTION = 'dwarfNavigator';
 const PERL_EXTENSIONS = new Set(['.pm', '.pl', '.t', '.psgi']);
@@ -47,6 +49,14 @@ function isPerlDocument(doc) {
     return PERL_EXTENSIONS.has(path.extname(lsp.toFsPath(doc.uri)).toLowerCase());
 }
 
+function toTemplateDocument(uri) {
+    const synced = documents.get(uri);
+    if (!synced) return null;
+    const fsPath = lsp.toFsPath(uri);
+    if (!xslate.isTemplateFile(fsPath)) return null;
+    return new TextDocument(fsPath, synced.getText(), synced.languageId);
+}
+
 function toCoreDocument(uri) {
     const synced = documents.get(uri);
     if (!synced || !isPerlDocument(synced)) return null;
@@ -66,6 +76,7 @@ async function refreshSettings() {
 const definitionProvider = new DwarfModelDefinitionProvider();
 const hoverProvider = new DwarfModelHoverProvider();
 const completionProvider = new DwarfModelCompletionProvider();
+const xslateDefinitionProvider = new XslateDefinitionProvider();
 
 connection.onInitialize((params) => {
     const folder = params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? null;
@@ -104,6 +115,8 @@ connection.onDidChangeConfiguration((change) => {
 });
 
 connection.onDefinition((params) => {
+    const template = toTemplateDocument(params.textDocument.uri);
+    if (template) return lsp.toDefinition(xslateDefinitionProvider.provideDefinition(template, params.position));
     const doc = toCoreDocument(params.textDocument.uri);
     if (!doc) return null;
     return lsp.toDefinition(definitionProvider.provideDefinition(doc, params.position));

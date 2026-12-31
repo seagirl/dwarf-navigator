@@ -5,10 +5,13 @@
  * ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能
  */
 
+const fs = require('fs');
+const path = require('path');
 const vscode = require('vscode');
 const DwarfModelDefinitionProvider = require('./providers/definitionProvider');
 const DwarfModelHoverProvider = require('./providers/hoverProvider');
 const DwarfModelCompletionProvider = require('./providers/completionProvider');
+const XslateDefinitionProvider = require('./providers/xslateDefinitionProvider');
 const ctagsManager = require('./ctagsManager');
 const workspace = require('./core/workspace');
 const { DefinitionAdapter, HoverAdapter, CompletionAdapter } = require('./adapters/vscode');
@@ -29,6 +32,15 @@ function activate(context) {
         vscode.languages.registerCompletionItemProvider(PERL_SELECTOR, new CompletionAdapter(new DwarfModelCompletionProvider()), "'", '"', '>')
     );
 
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (workspaceFolder) {
+        const templateBasePath = workspace.getSetting('templateBasePath', 'app/tmpl');
+        const templateSelector = { scheme: 'file', pattern: new vscode.RelativePattern(workspaceFolder, `${templateBasePath}/**`) };
+        context.subscriptions.push(
+            vscode.languages.registerDefinitionProvider(templateSelector, new DefinitionAdapter(new XslateDefinitionProvider()))
+        );
+    }
+
     // ctags: 既存のタグファイルがあれば即ロード、なければ生成
     ctagsManager.initFromExistingTags();
     ctagsManager.generateTags();
@@ -42,7 +54,10 @@ function activate(context) {
         })
     );
 
-    vscode.window.showInformationMessage('Dwarf Navigator activated!');
+    const rootPath = workspace.getRootPath();
+    if (rootPath && fs.existsSync(path.join(rootPath, workspace.getSetting('libBasePath', 'app/lib')))) {
+        vscode.window.showInformationMessage('Dwarf Navigator activated!');
+    }
 }
 
 function deactivate() {

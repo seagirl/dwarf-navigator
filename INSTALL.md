@@ -22,6 +22,7 @@
 
 1. 拡張機能ビューの一覧に "Dwarf DSL Navigator" が表示される
 2. Dwarf プロジェクトの `.pm` ファイルで `model('Auth')` の `'Auth'` 上で `F12` を押すと `lib/App/Model/Auth.pm` にジャンプする
+3. `app/tmpl` 配下のテンプレートで `: include "..."` の文字列上で `F12` を押すとそのテンプレートが開く
 
 ## Helix (LSP サーバー)
 
@@ -45,14 +46,24 @@
      { name = "perlnavigator", except-features = ["goto-definition", "goto-declaration", "goto-type-definition", "goto-implementation"] },
    ]
    ```
-   `config` のキーは VSCode の設定と同じです (`appPrefix`, `libBasePath`, `ctags.*`)。`libBasePath` はプロジェクトルートからの相対パスです。
+   `config` のキーは VSCode の設定と同じです (`appPrefix`, `libBasePath`, `templateBasePath`, `ctags.*`)。`libBasePath` はプロジェクトルートからの相対パスです。
    Perl Navigator を併用する場合は、定義ジャンプの候補が重複しないよう `except-features` で Perl Navigator から goto 系を外します (診断・フォーマット・補完はそのまま使えます)。
+
+   Xslate テンプレートでも使う場合は、パスの glob で専用の言語を定義して同じサーバーを割り当てます (`tmpl` の部分はテンプレートディレクトリに合わせる)。
+   ```toml
+   [[language]]
+   name = "xslate"
+   scope = "text.xslate"
+   file-types = [{ glob = "**/tmpl/**/*.txt" }, { glob = "**/tmpl/**/*.html" }]
+   language-servers = ["dwarf-navigator"]
+   ```
 
 3. プロジェクトルートで `hx` を起動し、`.pm` ファイルを開く
 
 4. 動作確認
    - `model('Auth')` の `'Auth'` 上で `gd` → `lib/App/Model/Auth.pm` にジャンプ
    - `space + k` でホバー情報が表示される
+   - テンプレートで `: include "..."` の文字列上で `gd` → そのテンプレートが開く
    - `hx --health perl` で `dwarf-navigator` が検出されている
 
 チェックアウトしたソースから使う場合は、ルートで `npm install` した上で `command = "node"`, `args = ["/path/to/dwarf-navigator/server/server.js", "--stdio"]` と書きます。

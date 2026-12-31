@@ -3,6 +3,7 @@ const fs = require('fs');
 const { getWorkspaceConfig, resolveClassFilePath, resolveDslClassFilePath, findSubDefinition, parseMethodArgs, resolvePluginMethod, parseAppConstants, parseErrorPluginDefinitions } = require('../utils');
 const { DWARF_DSL_KEYWORDS, buildDslClassFunctionMap, resolveReturnTypeWithPrefix } = require('../constants');
 const ctagsManager = require('../ctagsManager');
+const xslate = require('../xslate');
 
 // DSL キーワード名のセット (redirect, session, db, etc.)
 const DSL_KEYWORD_NAMES = new Set(DWARF_DSL_KEYWORDS.map(kw => kw.name));
@@ -17,6 +18,14 @@ class DwarfModelDefinitionProvider {
         return ctx ? ctx.appPrefix : 'App';
     }
 
+    resolveTemplatePath(position, line) {
+        const name = xslate.findStringLiteralAt(line, position.character);
+        if (!name) return null;
+        const files = xslate.findTemplatesByName(name);
+        if (files.length === 0) return null;
+        return files.length === 1 ? location(files[0], 0, 0) : files.map(file => location(file, 0, 0));
+    }
+
     getDslClassFunctionMap() {
         return buildDslClassFunctionMap(this.getAppPrefix());
     }
@@ -25,6 +34,9 @@ class DwarfModelDefinitionProvider {
         const line = document.lineAt(position.line).text;
         const classMap = this.getDslClassFunctionMap();
         const dslFuncNames = Object.keys(classMap).join('|');
+
+        const templateDef = this.resolveTemplatePath(position, line);
+        if (templateDef) return templateDef;
 
         // 変数定義ジャンプ: $var, @arr, %hash (最優先)
         const varDef = this.resolveVariableDefinition(document, position, line);

@@ -1,6 +1,6 @@
-# dwarf-navigator VSCode 拡張 / LSP サーバー (v0.10.0)
+# dwarf-navigator VSCode 拡張 / LSP サーバー (v0.11.0)
 
-Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報・オートコンプリートを提供。同じロジックを `server/server.js` から LSP サーバーとしても提供する (Helix 等向け)。
+Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報・オートコンプリートを提供。Xslate テンプレートは定義ジャンプのみ。同じロジックを `server/server.js` から LSP サーバーとしても提供する (Helix 等向け)。
 
 ## ファイル構成
 
@@ -16,7 +16,9 @@ Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報�
 | `ctagsManager.js` | ctags の生成・読み込み・検索。設定とルートは `core/workspace` から取る |
 | `constants.js` | DSL キーワード定義 (67個+)、クラス/型マッピング (`DSL_RETURN_TYPE_MAP`, `DSL_CLASS_FUNCTION_MAP`) |
 | `utils.js` | コアロジック (約600行)。クラス解決、メソッド抽出、args パース、プラグイン検出 |
-| `providers/definitionProvider.js` | 定義ジャンプ。6パターン: DSLメソッド/DSLキーワードメソッド/self/DSLクラス/DSLキーワード/Validator。`vscode` を require せず素のデータを返す |
+| `providers/definitionProvider.js` | 定義ジャンプ。先頭でテンプレートを指す文字列リテラル (`xslate.findTemplatesByName`) を試し、続いて 6パターン: DSLメソッド/DSLキーワードメソッド/self/DSLクラス/DSLキーワード/Validator。`vscode` を require せず素のデータを返す |
+| `xslate.js` | Xslate (Kolon) テンプレートの解決。テンプレート判定 (`templateBasePath` 配下)、`include` / `cascade` の解決 (祖先ディレクトリをさかのぼる)、マクロ・`function` 登録行・変数宣言の探索、Perl 側の文字列からのテンプレート検索 (ルート直下 → 末尾一致) |
+| `providers/xslateDefinitionProvider.js` | テンプレート用の定義ジャンプ。include/cascade → 変数 → マクロ/関数の順に試す |
 | `providers/hoverProvider.js` | ホバー情報。メソッドシグネチャと引数表示。`{ markdown }` を返す |
 | `providers/completionProvider.js` | オートコンプリート。4パターン: DSLメソッド/DSLキーワードメソッド/クラス名/DSLキーワード。kind は文字列、snippet は `isSnippet` |
 
@@ -25,7 +27,8 @@ Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報�
 ```json
 {
   "dwarfNavigator.modelPrefix": "App::Model::",
-  "dwarfNavigator.libBasePath": "app/lib"
+  "dwarfNavigator.libBasePath": "app/lib",
+  "dwarfNavigator.templateBasePath": "app/tmpl"
 }
 ```
 
@@ -39,7 +42,8 @@ Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報�
 - `build-vsix.sh` はローカル確認用。`core` と `adapters` をコピーする
 - ライセンスは Dwarf 本体と同じ Perl ライセンス (`(Artistic-1.0-Perl OR GPL-1.0-or-later)`)。`LICENSE` は perlartistic / perlgpl の原文から生成
 
-- 対象言語は Perl (`.pm`, `.pl`)
+- 対象言語は Perl (`.pm`, `.pl`)。テンプレートは languageId や拡張子でなく `templateBasePath` 配下かどうかで判定する (VSCode は `RelativePattern`、LSP は `xslate.isTemplateFile`)
+- VSCode の起動条件は perl / plaintext / html。Dwarf と無関係なワークスペースでも起動するので、ctags の生成と起動通知は `libBasePath` のディレクトリがあるときだけ行う
 - `args { ... }` ブロックの解析で引数情報を抽出する仕組み (Data::Validator 形式)
 - プラグインメソッド対応: `__PACKAGE__->load_plugin('Name')` を検出して解決
 - 継承チェーン: `use parent`, `use base`, `extends` を再帰的に辿る

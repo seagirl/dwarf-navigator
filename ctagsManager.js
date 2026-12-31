@@ -87,6 +87,9 @@ function generateTags(append = false, targetFile = null) {
         const root = getWorkspaceRoot();
         if (!root) { resolve(); return; }
 
+        const libBasePath = path.join(root, workspace.getSetting('libBasePath', 'app/lib'));
+        if (!fs.existsSync(libBasePath)) { resolve(); return; }
+
         if (isGenerating) { resolve(); return; }
         isGenerating = true;
 

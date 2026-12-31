@@ -1,6 +1,6 @@
 # Dwarf Navigator
 
-Dwarf DSL の `model('Auth')`, `repository('Order')`, `presenter('Item')` 等から対応するクラスへの定義ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能です。LSP サーバーとしても動作し、Helix など他のエディタからも利用できます。
+Dwarf DSL の `model('Auth')`, `repository('Order')`, `presenter('Item')` 等から対応するクラスへの定義ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能です。Xslate テンプレートの定義ジャンプにも対応しています。LSP サーバーとしても動作し、Helix など他のエディタからも利用できます。
 
 ## 機能
 
@@ -81,6 +81,35 @@ validate(
     name => [DEFAULT],    # ← F12 で filter DEFAULT => sub { ... } にジャンプ
 );
 ```
+
+#### Xslate テンプレートの定義ジャンプ
+
+テンプレートディレクトリ (`dwarfNavigator.templateBasePath`、既定は `app/tmpl`) 配下のファイルは、拡張子に関係なく Xslate (Kolon) テンプレートとして扱います。
+
+```
+: include "order/parts/order_items.txt";   # ← 文字列の上で F12 → そのテンプレートを開く
+: cascade "base.txt"
+: cascade with "macros.txt"
+
+: for $order_item_sets -> $set {
+<: $set.price | yen :>                     # ← $set で F12 → for の宣言へ / yen で F12 → 関数の登録行へ
+: }
+```
+
+| カーソル位置 | ジャンプ先 |
+|---|---|
+| `include` / `cascade` の文字列 | テンプレートファイル。そのファイルのディレクトリからテンプレートディレクトリまで順にさかのぼって探す |
+| `\| name` / `name(...)` | `: macro name ->` の定義 (同じファイル、無ければ `cascade` / `include` 先)。マクロが無ければ Perl 側の `function => { name => ... }` の登録行。複数箇所で登録されていれば候補を全て表示 |
+| `$name` | それより上にある最も近い宣言 (`for ... -> $name`、`my $name`、マクロ・ブロックの引数) |
+
+Perl 側のテンプレート指定からも飛べます。`render('index.html')` に限らず、文字列リテラルがテンプレートのパスとして解決できればジャンプします。
+
+```perl
+render('index.html');                          # → app/tmpl/index.html
+path => 'order/shipping_completion.txt',       # → app/tmpl/mail/... と app/tmpl/chaty/... の両方を候補に表示
+```
+
+テンプレートディレクトリ直下に同じパスがあればそれだけを、無ければ配下でパスの末尾が一致するファイルを全て返します。
 
 ### 2. 型情報の表示 (Hover)
 
@@ -341,6 +370,12 @@ db->  # ← ここで候補が表示される
 - F12 で Controller Base クラスの定義行にジャンプ（複数候補時は Peek UI）
 - `ApiBase` / `WebBase` / `CliBase` の Error プラグイン定義を動的にパース
 
+### Xslate テンプレート
+- `: include "..."`, `: cascade "..."`, `: cascade with "...", "..."` → テンプレートファイル
+- `| yen`, `lf(...)` → マクロ定義、または `function => { ... }` の登録行
+- `$var` → `for ... -> $var` / `my $var` / マクロ引数の宣言
+- Perl 側の `render('index.html')`, `path => 'order/x.txt'` → テンプレートファイル
+
 ### App::Constant 定数
 - `ORDER_STATUS_MAKING`, `GENDER_MEN`, `PAYMENT_TYPES_CREDIT_CARD` 等
 - ホバーで定数値を表示（例: `App::Constant::ORDER_STATUS_MAKING = 3`）
@@ -353,14 +388,16 @@ db->  # ← ここで候補が表示される
 ```json
 {
   "dwarfNavigator.appPrefix": "App",
-  "dwarfNavigator.libBasePath": "app/lib"
+  "dwarfNavigator.libBasePath": "app/lib",
+  "dwarfNavigator.templateBasePath": "app/tmpl"
 }
 ```
 
 | 設定 | デフォルト | 説明 |
 |---|---|---|
 | `dwarfNavigator.appPrefix` | `"App"` | アプリケーション名前空間プレフィックス。`model('Auth')` → `{appPrefix}::Model::Auth` に解決される |
-| `dwarfNavigator.libBasePath` | `"app/lib"` | ワークスペースルートからの相対ライブラリパス |
+| `dwarfNavigator.libBasePath` | `"app/lib"` | ワークスペースルートからの相対ライブラリパス。このディレクトリが無いワークスペースでは ctags を生成しない |
+| `dwarfNavigator.templateBasePath` | `"app/tmpl"` | ワークスペースルートからの相対テンプレートパス。この配下のファイルを Xslate テンプレートとして扱う |
 | `dwarfNavigator.ctags.enabled` | `true` | ctags による定義ジャンプを有効にする |
 | `dwarfNavigator.ctags.path` | `"ctags"` | ctags コマンドのパス |
 | `dwarfNavigator.ctags.tagFile` | `".vstags"` | タグファイルのパス（ワークスペースルートからの相対パス） |
@@ -429,11 +466,25 @@ language-servers = [
 ]
 ```
 
-- `config` の内容は `initializationOptions` と `workspace/configuration` で渡され、設定キーは VSCode と同じです (`appPrefix`, `libBasePath`, `ctags.enabled`, `ctags.path`, `ctags.tagFile`, `ctags.autoGenerate`, `ctags.completion`, `ctags.extraArgs`)。`ctags = { enabled = false }` のような入れ子でも、`"ctags.enabled" = false` のようなフラットなキーでも受け付けます
+- `config` の内容は `initializationOptions` と `workspace/configuration` で渡され、設定キーは VSCode と同じです (`appPrefix`, `libBasePath`, `templateBasePath`, `ctags.enabled`, `ctags.path`, `ctags.tagFile`, `ctags.autoGenerate`, `ctags.completion`, `ctags.extraArgs`)。`ctags = { enabled = false }` のような入れ子でも、`"ctags.enabled" = false` のようなフラットなキーでも受け付けます
 - ワークスペースルートは `workspaceFolders` (無ければ `rootUri`) の先頭です。Helix ではプロジェクトルートで起動してください
 - 提供する機能は定義ジャンプ (`gd`)、ホバー (`space + k`)、補完 (トリガー文字 `'` `"` `>`) です
 - Perl Navigator との併用方法は [Perl Navigator との共存](#perl-navigator-との共存) を参照してください
 - チェックアウトしたソースから使う場合は、ルートで `npm install` した上で `command = "node"`, `args = ["/path/to/dwarf-navigator/server/server.js", "--stdio"]` と書きます
+
+### Xslate テンプレートで使う
+
+テンプレートは `.txt` や `.html` なので、パスの glob で専用の言語を定義して同じサーバーを割り当てます。`languages.toml` に追記:
+
+```toml
+[[language]]
+name = "xslate"
+scope = "text.xslate"
+file-types = [{ glob = "**/tmpl/**/*.txt" }, { glob = "**/tmpl/**/*.html" }]
+language-servers = ["dwarf-navigator"]
+```
+
+`tmpl` の部分はプロジェクトのテンプレートディレクトリに合わせてください。テンプレートで使えるのは定義ジャンプ (`gd`) だけです。
 
 ### 動作確認
 
@@ -447,7 +498,7 @@ dwarf-navigator-lsp --stdio
 
 - VSCode 1.60.0 以上 (VSCode 拡張として使う場合)
 - Node.js 18 以上 (LSP サーバーとして使う場合)
-- Perl ファイル (`.pm`, `.pl`)
+- Perl ファイル (`.pm`, `.pl`)、Xslate テンプレート (テンプレートディレクトリ配下のファイル)
 - Universal Ctags（ctags 機能を使う場合）
 
 ## 既知の制限
@@ -462,6 +513,12 @@ dwarf-navigator-lsp --stdio
   ```perl
   model("User::" . $type);  # ← これはジャンプできません
   ```
+
+- Xslate テンプレートはホバーと補完に対応していません (定義ジャンプのみ)
+
+- テンプレートに `render` で渡された変数 (`$customer` など) の渡し元にはジャンプできません。ジャンプできるのはテンプレート内で宣言された変数だけです
+
+- `: include $footer_file` のように変数で指定したテンプレートにはジャンプできません
 
 ## トラブルシューティング
 
@@ -482,6 +539,12 @@ dwarf-navigator-lsp --stdio
 Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 または GNU GPL 1 以降の選択) で配布します。詳細は [LICENSE](./LICENSE) を参照してください。
 
 ## バージョン履歴
+
+### 0.11.0 (2027-01-01)
+- Xslate (Kolon) テンプレートの定義ジャンプを追加。`include` / `cascade` のテンプレートファイル、マクロと `function` に登録した関数・フィルタ、テンプレート内で宣言した変数に対応
+- Perl 側の `render('index.html')` などテンプレートを指す文字列リテラルから、テンプレートファイルへジャンプできるようにした
+- 設定 `dwarfNavigator.templateBasePath` (既定 `app/tmpl`) を追加
+- テンプレートだけを開いたときも起動するよう、VSCode の起動条件に plaintext と html を追加。あわせて `libBasePath` のディレクトリが無いワークスペースでは ctags を生成せず、起動通知も出さないようにした
 
 ### 0.10.2 (2026-12-13)
 - 保存時の ctags 増分更新で、そのファイルの既存エントリを消さずに追記していたため定義ジャンプの候補が重複する問題を修正 (`$self->validate` などの ctags フォールバック)。タグ読み込み時の重複排除も追加

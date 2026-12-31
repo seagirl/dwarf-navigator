@@ -2,7 +2,7 @@
   "name": "dwarf-navigator",
   "displayName": "Dwarf DSL Navigator",
   "description": "Navigation, hover info, and autocompletion for Dwarf DSL framework with Teng plugin support",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "publisher": "s2factory",
   "icon": "logo.png",
   "license": "(Artistic-1.0-Perl OR GPL-1.0-or-later)",
@@ -31,7 +31,9 @@
     "Programming Languages"
   ],
   "activationEvents": [
-    "onLanguage:perl"
+    "onLanguage:perl",
+    "onLanguage:plaintext",
+    "onLanguage:html"
   ],
   "main": "./extension.js",
   "bin": {
@@ -44,6 +46,7 @@
     "providers/",
     "utils.js",
     "constants.js",
+    "xslate.js",
     "ctagsManager.js",
     "extension.js",
     "README.md",
@@ -68,6 +71,12 @@
             "default": "app/lib",
             "description": "Base path for library files relative to workspace root",
             "order": 2
+          },
+          "dwarfNavigator.templateBasePath": {
+            "type": "string",
+            "default": "app/tmpl",
+            "description": "Base path for Xslate templates relative to workspace root",
+            "order": 3
           }
         }
       },
