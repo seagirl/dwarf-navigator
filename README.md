@@ -474,17 +474,29 @@ language-servers = [
 
 ### Xslate テンプレートで使う
 
-テンプレートは `.txt` や `.html` なので、パスの glob で専用の言語を定義して同じサーバーを割り当てます。`languages.toml` に追記:
+テンプレートは `.txt` や `.html` なので、拡張子ごとに割り当て方を変えます。`languages.toml` に追記:
 
 ```toml
 [[language]]
 name = "xslate"
 scope = "text.xslate"
-file-types = [{ glob = "**/tmpl/**/*.txt" }, { glob = "**/tmpl/**/*.html" }]
+file-types = [{ glob = "**/tmpl/**/*.txt" }]
 language-servers = ["dwarf-navigator"]
+
+[[language]]
+name = "html"
+language-servers = [
+  "vscode-html-language-server",
+  "superhtml",
+  { name = "dwarf-navigator", only-features = ["goto-definition"] },
+]
 ```
 
-`tmpl` の部分はプロジェクトのテンプレートディレクトリに合わせてください。テンプレートで使えるのは定義ジャンプ (`gd`) だけです。
+- `.txt` はパスの glob で専用の言語 `xslate` を定義します。`tmpl` の部分はプロジェクトのテンプレートディレクトリに合わせてください
+- `.html` は組み込みの `html` 言語に dwarf-navigator を足します。`.html` まで `xslate` 言語にすると、grammar が無いためシンタックスハイライトが効かなくなります
+- `language-servers` は既定を上書きするので、もとの HTML 用サーバーも並べます。手元の既定は `hx --health html` で確認してください
+- `only-features` で定義ジャンプだけに絞り、HTML 用サーバーのホバーや補完と競合しないようにします。テンプレートディレクトリの外の HTML では dwarf-navigator は何も返しません
+- テンプレートで使えるのは定義ジャンプ (`gd`) だけです
 
 ### 動作確認
 
@@ -539,6 +551,9 @@ dwarf-navigator-lsp --stdio
 Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 または GNU GPL 1 以降の選択) で配布します。詳細は [LICENSE](./LICENSE) を参照してください。
 
 ## バージョン履歴
+
+### 0.11.1 (2027-01-01)
+- README / INSTALL の Helix 設定を修正。`.html` のテンプレートを `xslate` 言語に割り当てるとシンタックスハイライトが消えるため、組み込みの `html` 言語に `only-features = ["goto-definition"]` で dwarf-navigator を足す形にした
 
 ### 0.11.0 (2027-01-01)
 - Xslate (Kolon) テンプレートの定義ジャンプを追加。`include` / `cascade` のテンプレートファイル、マクロと `function` に登録した関数・フィルタ、テンプレート内で宣言した変数に対応

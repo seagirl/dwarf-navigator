@@ -49,13 +49,21 @@
    `config` のキーは VSCode の設定と同じです (`appPrefix`, `libBasePath`, `templateBasePath`, `ctags.*`)。`libBasePath` はプロジェクトルートからの相対パスです。
    Perl Navigator を併用する場合は、定義ジャンプの候補が重複しないよう `except-features` で Perl Navigator から goto 系を外します (診断・フォーマット・補完はそのまま使えます)。
 
-   Xslate テンプレートでも使う場合は、パスの glob で専用の言語を定義して同じサーバーを割り当てます (`tmpl` の部分はテンプレートディレクトリに合わせる)。
+   Xslate テンプレートでも使う場合は次も追記します。`.txt` はパスの glob で専用の言語を定義し (`tmpl` の部分はテンプレートディレクトリに合わせる)、`.html` はシンタックスハイライトを保つため組み込みの `html` 言語に定義ジャンプだけを足します。`language-servers` は既定を上書きするので、もとの HTML 用サーバー (`hx --health html` で確認) も並べます。
    ```toml
    [[language]]
    name = "xslate"
    scope = "text.xslate"
-   file-types = [{ glob = "**/tmpl/**/*.txt" }, { glob = "**/tmpl/**/*.html" }]
+   file-types = [{ glob = "**/tmpl/**/*.txt" }]
    language-servers = ["dwarf-navigator"]
+
+   [[language]]
+   name = "html"
+   language-servers = [
+     "vscode-html-language-server",
+     "superhtml",
+     { name = "dwarf-navigator", only-features = ["goto-definition"] },
+   ]
    ```
 
 3. プロジェクトルートで `hx` を起動し、`.pm` ファイルを開く
