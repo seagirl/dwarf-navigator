@@ -1,4 +1,4 @@
-# dwarf-navigator VSCode 拡張 / LSP サーバー (v0.11.0)
+# dwarf-navigator VSCode 拡張 / LSP サーバー (v0.12.0)
 
 Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報・オートコンプリートを提供。Xslate テンプレートは定義ジャンプのみ。同じロジックを `server/server.js` から LSP サーバーとしても提供する (Helix 等向け)。
 
@@ -17,8 +17,8 @@ Dwarf DSL 向けの VSCode 拡張機能。定義ジャンプ・ホバー情報�
 | `constants.js` | DSL キーワード定義 (67個+)、クラス/型マッピング (`DSL_RETURN_TYPE_MAP`, `DSL_CLASS_FUNCTION_MAP`) |
 | `utils.js` | コアロジック (約600行)。クラス解決、メソッド抽出、args パース、プラグイン検出 |
 | `providers/definitionProvider.js` | 定義ジャンプ。先頭でテンプレートを指す文字列リテラル (`xslate.findTemplatesByName`) を試し、続いて 6パターン: DSLメソッド/DSLキーワードメソッド/self/DSLクラス/DSLキーワード/Validator。`vscode` を require せず素のデータを返す |
-| `xslate.js` | Xslate (Kolon) テンプレートの解決。テンプレート判定 (`templateBasePath` 配下)、`include` / `cascade` の解決 (祖先ディレクトリをさかのぼる)、マクロ・`function` 登録行・変数宣言の探索、Perl 側の文字列からのテンプレート検索 (ルート直下 → 末尾一致) |
-| `providers/xslateDefinitionProvider.js` | テンプレート用の定義ジャンプ。include/cascade → 変数 → マクロ/関数の順に試す |
+| `xslate.js` | Xslate (Kolon) テンプレートの解決。テンプレート判定 (`templateBasePath` 配下)、`include` / `cascade` の解決 (祖先ディレクトリをさかのぼる)、マクロ・`function` 登録行・変数宣言の探索、Perl 側の文字列からのテンプレート検索 (ルート直下 → 末尾一致)、宣言の無い変数の渡し元探索 (`findPassedVariable`: include 引数 → 参照元 Perl ファイルの同じ sub と親クラスを含む `will_render` → ファイル全体)。親クラスの解決に `utils.resolveClassFilePath` を使う |
+| `providers/xslateDefinitionProvider.js` | テンプレート用の定義ジャンプ。include/cascade → 変数 (宣言 → 渡し元) → マクロ/関数の順に試す |
 | `providers/hoverProvider.js` | ホバー情報。メソッドシグネチャと引数表示。`{ markdown }` を返す |
 | `providers/completionProvider.js` | オートコンプリート。4パターン: DSLメソッド/DSLキーワードメソッド/クラス名/DSLキーワード。kind は文字列、snippet は `isSnippet` |
 

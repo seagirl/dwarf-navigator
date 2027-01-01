@@ -21,7 +21,10 @@ class XslateDefinitionProvider {
 
         if (before.endsWith('$')) {
             const found = xslate.findVariableDeclaration(document, word, position.line);
-            return found ? location(filePath, found.line, found.character) : null;
+            if (found) return location(filePath, found.line, found.character);
+
+            const passed = xslate.findPassedVariable(filePath, word);
+            return passed.length > 0 ? passed.map(p => location(p.file, p.line, p.character)) : null;
         }
 
         if (/\|\s*$/.test(before) || /^\s*\(/.test(after)) {

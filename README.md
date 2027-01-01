@@ -100,7 +100,28 @@ validate(
 |---|---|
 | `include` / `cascade` の文字列 | テンプレートファイル。そのファイルのディレクトリからテンプレートディレクトリまで順にさかのぼって探す |
 | `\| name` / `name(...)` | `: macro name ->` の定義 (同じファイル、無ければ `cascade` / `include` 先)。マクロが無ければ Perl 側の `function => { name => ... }` の登録行。複数箇所で登録されていれば候補を全て表示 |
-| `$name` | それより上にある最も近い宣言 (`for ... -> $name`、`my $name`、マクロ・ブロックの引数) |
+| `$name` | それより上にある最も近い宣言 (`for ... -> $name`、`my $name`、マクロ・ブロックの引数)。テンプレート内に宣言が無ければ、Perl 側でその値を渡している行 |
+
+テンプレート内に宣言の無い変数は、Perl 側の渡し元を次の順で探します。
+
+1. そのテンプレートを `include` / `cascade` している親テンプレートの `include "..." { name => ... }`
+2. テンプレート名を文字列で書いている Perl ファイルの中の `name => ...` と `$data->{name} = ...`
+   - テンプレート名と同じ `sub` の中の行
+   - そのファイルと親クラス (`use parent` / `use base` / `extends`) の `will_render` の中の行 (`sub will_render` と `before` / `after` / `around will_render => sub`)
+   - どちらも無ければ、そのファイル全体の行
+
+```perl
+# App::Controller::WebBase
+sub will_render {
+    my ($self, $c, $data) = @_;
+    $data->{site_name} = conf('name');     # ← テンプレートの $site_name から F12 でここへ
+}
+
+# App::Controller::Web::Top (use parent 'App::Controller::WebBase')
+return render('top.html', { title => 'Top' });   # ← テンプレートの $title から F12 でここへ
+```
+
+候補が複数あれば全て表示します。
 
 Perl 側のテンプレート指定からも飛べます。`render('index.html')` に限らず、文字列リテラルがテンプレートのパスとして解決できればジャンプします。
 
@@ -373,7 +394,7 @@ db->  # ← ここで候補が表示される
 ### Xslate テンプレート
 - `: include "..."`, `: cascade "..."`, `: cascade with "...", "..."` → テンプレートファイル
 - `| yen`, `lf(...)` → マクロ定義、または `function => { ... }` の登録行
-- `$var` → `for ... -> $var` / `my $var` / マクロ引数の宣言
+- `$var` → `for ... -> $var` / `my $var` / マクロ引数の宣言。無ければ Perl 側の `render` の引数・`will_render`・親テンプレートの include 引数
 - Perl 側の `render('index.html')`, `path => 'order/x.txt'` → テンプレートファイル
 
 ### App::Constant 定数
@@ -528,9 +549,12 @@ dwarf-navigator-lsp --stdio
 
 - Xslate テンプレートはホバーと補完に対応していません (定義ジャンプのみ)
 
-- テンプレートに `render` で渡された変数 (`$customer` など) の渡し元にはジャンプできません。ジャンプできるのはテンプレート内で宣言された変数だけです
+- テンプレートに渡された変数の渡し元を探せるのは、テンプレート名を文字列で書いているファイルとその親クラスの `will_render` までです。次の場合はジャンプできません
+  - 値を組み立てているのが、テンプレート名を書いたファイルとは別のファイル (呼び出し元の Controller など)
+  - Entity / ViewModel をそのまま渡していて、ハッシュキーが無い
+  - `will_render` の閉じ括弧が行頭に無い書き方
 
-- `: include $footer_file` のように変数で指定したテンプレートにはジャンプできません
+- `: include $footer_file` のように変数で指定したテンプレートにはジャンプできません (`$footer_file` の渡し元には飛びます)
 
 ## トラブルシューティング
 
@@ -551,6 +575,9 @@ dwarf-navigator-lsp --stdio
 Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 または GNU GPL 1 以降の選択) で配布します。詳細は [LICENSE](./LICENSE) を参照してください。
 
 ## バージョン履歴
+
+### 0.12.0 (2027-01-01)
+- Xslate テンプレートで、テンプレート内に宣言の無い変数から Perl 側の渡し元へジャンプできるようにした。`render` などの引数 (`name => ...`)、`$data->{name} = ...` の代入、親クラスを含む `will_render`、親テンプレートの include 引数に対応
 
 ### 0.11.1 (2027-01-01)
 - README / INSTALL の Helix 設定を修正。`.html` のテンプレートを `xslate` 言語に割り当てるとシンタックスハイライトが消えるため、組み込みの `html` 言語に `only-features = ["goto-definition"]` で dwarf-navigator を足す形にした

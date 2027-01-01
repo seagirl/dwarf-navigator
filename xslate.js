@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const workspace = require('./core/workspace');
+const { resolveClassFilePath } = require('./utils');
 
 function getTemplateRoot() {
     const rootPath = workspace.getRootPath();
@@ -230,6 +231,182 @@ function findVariableDeclaration(document, name, beforeLine) {
     return null;
 }
 
+function readLines(filePath) {
+    try {
+        return fs.readFileSync(filePath, 'utf8').split('\n');
+    } catch (error) {
+        return [];
+    }
+}
+
+function findIncludingTemplates(filePath) {
+    const root = getTemplateRoot();
+    if (!root) return [filePath];
+
+    const includedBy = new Map();
+    const linesByFile = new Map();
+    for (const template of listTemplateFiles(root)) {
+        const lines = readLines(template);
+        linesByFile.set(template, lines);
+        for (const lineText of lines) {
+            for (const ref of findTemplateReferences(lineText)) {
+                const target = resolveTemplatePath(template, ref.name);
+                if (!target) continue;
+                if (!includedBy.has(target)) includedBy.set(target, new Set());
+                includedBy.get(target).add(template);
+            }
+        }
+    }
+
+    const templates = [filePath];
+    const visited = new Set(templates);
+    for (let i = 0; i < templates.length; i++) {
+        for (const parent of includedBy.get(templates[i]) || []) {
+            if (visited.has(parent)) continue;
+            visited.add(parent);
+            templates.push(parent);
+        }
+    }
+    return templates.map(file => ({ file, lines: linesByFile.get(file) || readLines(file) }));
+}
+
+function findIncludeArgument(templates, name) {
+    const key = new RegExp(`(?:^|[\\s{,])(['"]?)${escapeRegExp(name)}\\1\\s*=>`);
+    for (const { file, lines } of templates) {
+        for (let i = 0; i < lines.length; i++) {
+            const include = lines[i].match(/\binclude\b[^{\n]*\{/);
+            if (!include) continue;
+            const argsStart = include.index + include[0].length - 1;
+            const m = lines[i].substring(argsStart).match(key);
+            if (m) return { file, line: i, character: lines[i].indexOf(name, argsStart + m.index) };
+        }
+    }
+    return null;
+}
+
+function findPerlReferences(templateFiles) {
+    const rootPath = workspace.getRootPath();
+    const templateRoot = getTemplateRoot();
+    if (!rootPath || !templateRoot) return [];
+    const libDir = path.join(rootPath, workspace.getSetting('libBasePath', 'app/lib'));
+
+    const targets = new Set(templateFiles);
+    const relativePaths = templateFiles.map(file => path.relative(templateRoot, file).split(path.sep).join('/'));
+    const allTemplates = new Set(listTemplateFiles(templateRoot));
+
+    const pointsToTarget = (name) => {
+        if (!TEMPLATE_NAME_PATTERN.test(name) || name.startsWith('/') || name.split('/').includes('..')) return false;
+        const exact = path.join(templateRoot, name);
+        if (allTemplates.has(exact)) return targets.has(exact);
+        return relativePaths.some(rel => rel.endsWith('/' + name));
+    };
+
+    const references = [];
+    for (const filePath of listPerlFiles(libDir)) {
+        const lines = readLines(filePath);
+        const refLines = [];
+        for (let i = 0; i < lines.length; i++) {
+            STRING_PATTERN.lastIndex = 0;
+            let m;
+            while ((m = STRING_PATTERN.exec(lines[i])) !== null) {
+                if (pointsToTarget(m[2])) { refLines.push(i); break; }
+            }
+        }
+        if (refLines.length > 0) references.push({ file: filePath, lines, refLines });
+    }
+    return references;
+}
+
+function findEnclosingSub(lines, lineIndex) {
+    for (let i = lineIndex; i >= 0; i--) {
+        if (/^sub\s+\w+/.test(lines[i])) return i;
+    }
+    return -1;
+}
+
+function findParentClassFiles(lines) {
+    const files = [];
+    for (const lineText of lines) {
+        const m = lineText.match(/^\s*(?:use\s+(?:parent|base)\b|extends\b)(.*)/);
+        if (!m) continue;
+        const names = [];
+        for (const quoted of m[1].matchAll(/['"]([\w:]+)['"]/g)) names.push(quoted[1]);
+        for (const list of m[1].matchAll(/qw\s*[(\/\[{]([^)\/\]}]*)/g)) names.push(...list[1].split(/\s+/).filter(Boolean));
+        for (const className of names) {
+            const file = resolveClassFilePath(className);
+            if (file) files.push(file);
+        }
+    }
+    return files;
+}
+
+function findWillRenderRanges(lines) {
+    const start = /^\s*(?:sub\s+will_render\b|(?:before|after|around)\s+['"]?will_render['"]?\s*=>)/;
+    const ranges = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (!start.test(lines[i])) continue;
+        let end = i;
+        while (end + 1 < lines.length && !/^\}/.test(lines[end])) end++;
+        ranges.push([i, end]);
+        i = end;
+    }
+    return ranges;
+}
+
+function findWillRenderAssignments(startFiles, key, name) {
+    const results = [];
+    const visited = new Set();
+    const queue = startFiles.map(({ file, lines }) => ({ file, lines }));
+    while (queue.length > 0) {
+        const { file, lines } = queue.shift();
+        if (visited.has(file)) continue;
+        visited.add(file);
+        for (const [from, to] of findWillRenderRanges(lines)) {
+            for (let i = from; i <= to; i++) {
+                const m = lines[i].match(key);
+                if (m) results.push({ file, line: i, character: lines[i].indexOf(name, m.index) });
+            }
+        }
+        for (const parent of findParentClassFiles(lines)) {
+            if (!visited.has(parent)) queue.push({ file: parent, lines: readLines(parent) });
+        }
+    }
+    return results;
+}
+
+function findPassedVariable(filePath, name) {
+    const templates = findIncludingTemplates(filePath);
+
+    const includeArg = findIncludeArgument(templates.filter(t => t.file !== filePath), name);
+    if (includeArg) return [includeArg];
+
+    const escaped = escapeRegExp(name);
+    const key = new RegExp(`(?:^|[\\s{,(])['"]?${escaped}['"]?\\s*=>|\\{\\s*['"]?${escaped}['"]?\\s*\\}\\s*(?:\\|\\||//)?=(?![=~])`);
+
+    const sameSub = [];
+    const fileWide = [];
+    const references = findPerlReferences(templates.map(t => t.file));
+    for (const { file, lines, refLines } of references) {
+        const subs = new Set(refLines.map(i => findEnclosingSub(lines, i)));
+        for (let i = 0; i < lines.length; i++) {
+            const m = lines[i].match(key);
+            if (!m) continue;
+            const found = { file, line: i, character: lines[i].indexOf(name, m.index) };
+            fileWide.push(found);
+            if (subs.has(findEnclosingSub(lines, i))) sameSub.push(found);
+        }
+    }
+    const willRender = findWillRenderAssignments(references, key, name);
+    const seen = new Set();
+    const preferred = [...sameSub, ...willRender].filter(found => {
+        const id = `${found.file}:${found.line}`;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+    });
+    return preferred.length > 0 ? preferred : fileWide;
+}
+
 module.exports = {
     getTemplateRoot,
     isTemplateFile,
@@ -242,4 +419,5 @@ module.exports = {
     findFunctionRegistrations,
     findFunctionRegistrationsInLines,
     findVariableDeclaration,
+    findPassedVariable,
 };
