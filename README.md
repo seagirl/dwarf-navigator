@@ -1,6 +1,6 @@
 # Dwarf Navigator
 
-Dwarf DSL の `model('Auth')`, `repository('Order')`, `presenter('Item')` 等から対応するクラスへの定義ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能です。Xslate テンプレートの定義ジャンプにも対応しています。LSP サーバーとしても動作し、Helix など他のエディタからも利用できます。
+Dwarf DSL の `model('Auth')`, `repository('Order')`, `presenter('Item')` 等から対応するクラスへの定義ジャンプ、ホバー情報、オートコンプリートを提供する VSCode 拡張機能です。Xslate テンプレートの定義ジャンプ・ホバー・補完にも対応しています。LSP サーバーとしても動作し、Helix など他のエディタからも利用できます。
 
 ## 機能
 
@@ -122,6 +122,32 @@ return render('top.html', { title => 'Top' });   # ← テンプレートの $ti
 ```
 
 候補が複数あれば全て表示します。
+
+`$set.price` や `$customer.lastname` のようなフィールド参照は、フィールド名の上でジャンプすると、その値を組み立てている行に飛びます。
+
+```
+: for $order_item_sets -> $set {
+<: $set.price | yen :>        # ← price で F12 → Perl 側の price => $entity->ordered_price の行へ
+: }
+<: $reservation.note :>       # ← note で F12 → App::Entity::Reservation の has note へ
+```
+
+- 変数の渡し元の行から値の式をたどります。ハッシュリテラル (`customer => { lastname => ... }`)、`self->method(...)` や `model('X')->method(...)` が返すハッシュ、変数への代入 (`my $data = ...`) を追います
+- 型が分かる場合は、そのクラスの `has` (`has [qw/a b/]` や `Dwarf::Accessor` の一覧も含む) または `sub` に飛びます。型は `args { reservation => 'App::Entity::Reservation' }` の型文字列のほか、メソッドの `return` をたどって `App::Entity::Order->new(...)` に行き着いた場合 (`repository('Order')->find(...)` → `self->translate(...)` → `new`) にも分かります。`isa` の型をたどって `$reservation.shop.name` のような多段の参照にも対応します
+- DB の行 (`db->single('order_details', ...)` や、その `->get_columns`) は、テーブル名から `App::DB::Schema` のカラム定義に飛びます。`$detail->{label} = ...` のように後から足したキーは、その代入行に飛びます
+- `db->search_by_sql($query->sql, ...)` の行は、`$query` の組み立てを読みます。`->select({ orders => [qw/id .../] })` のカラム一覧、`->select(... => 'alias')` の別名、SQL 内の `AS alias` に飛びます。`row_to_json(customers)` の別名はそのテーブルのカラム定義へ (`(SELECT ... FROM shops) shops2` のような別名は元のテーブルに読み替え)、`JSON_AGG` のサブクエリはその階層のカラム行へ進みます
+- include の引数で渡した値 (`include 'order/detail.html' { detail => $detail_view.detail }`) は、親テンプレートの式 (`$detail_view` の `.detail`) をたどって引き継ぎます
+- `for $xs -> $x` や `my $x = $y.z` で宣言した変数は、元の変数までさかのぼって解決します
+- 渡し元が同じ `sub` にも `will_render` にも無いときは、その `sub` から呼んでいる `self->method` / `model('X')->method` の中 (3 段まで) も探します
+
+#### Perl からテンプレートの使用箇所を探す (Find References)
+
+テンプレートに渡しているハッシュキー (`state => $state` や `$data->{site_name} = ...`) の上で参照検索 (VSCode は `Shift+F12`、Helix は `gr`) をすると、その値を使っているテンプレートの行を一覧します。`will_render` で渡している値がどのテンプレートで使われているかを調べるのに使えます。
+
+#### テンプレートのホバーと補完
+
+- ホバー: 変数・フィールド・関数の上で、ジャンプ先の行 (渡し元や登録行) をそのまま表示します
+- 補完: `: include "` の後でテンプレートのパスを、`| ` の後で登録済みの関数とマクロを補完します
 
 Perl 側のテンプレート指定からも飛べます。`render('index.html')` に限らず、文字列リテラルがテンプレートのパスとして解決できればジャンプします。
 
@@ -394,6 +420,8 @@ db->  # ← ここで候補が表示される
 ### Xslate テンプレート
 - `: include "..."`, `: cascade "..."`, `: cascade with "...", "..."` → テンプレートファイル
 - `| yen`, `lf(...)` → マクロ定義、または `function => { ... }` の登録行
+- `$var.field` → 値を組み立てているハッシュキーの行、または Entity / ViewModel の `has` / `sub`
+- Perl 側のハッシュキーの上で参照検索 → その変数を使っているテンプレートの行
 - `$var` → `for ... -> $var` / `my $var` / マクロ引数の宣言。無ければ Perl 側の `render` の引数・`will_render`・親テンプレートの include 引数
 - Perl 側の `render('index.html')`, `path => 'order/x.txt'` → テンプレートファイル
 
@@ -489,7 +517,7 @@ language-servers = [
 
 - `config` の内容は `initializationOptions` と `workspace/configuration` で渡され、設定キーは VSCode と同じです (`appPrefix`, `libBasePath`, `templateBasePath`, `ctags.enabled`, `ctags.path`, `ctags.tagFile`, `ctags.autoGenerate`, `ctags.completion`, `ctags.extraArgs`)。`ctags = { enabled = false }` のような入れ子でも、`"ctags.enabled" = false` のようなフラットなキーでも受け付けます
 - ワークスペースルートは `workspaceFolders` (無ければ `rootUri`) の先頭です。Helix ではプロジェクトルートで起動してください
-- 提供する機能は定義ジャンプ (`gd`)、ホバー (`space + k`)、補完 (トリガー文字 `'` `"` `>`) です
+- 提供する機能は定義ジャンプ (`gd`)、参照検索 (`gr`)、ホバー (`space + k`)、補完 (トリガー文字 `'` `"` `>` `|` `/`) です
 - Perl Navigator との併用方法は [Perl Navigator との共存](#perl-navigator-との共存) を参照してください
 - チェックアウトしたソースから使う場合は、ルートで `npm install` した上で `command = "node"`, `args = ["/path/to/dwarf-navigator/server/server.js", "--stdio"]` と書きます
 
@@ -517,7 +545,7 @@ language-servers = [
 - `.html` は組み込みの `html` 言語に dwarf-navigator を足します。`.html` まで `xslate` 言語にすると、grammar が無いためシンタックスハイライトが効かなくなります
 - `language-servers` は既定を上書きするので、もとの HTML 用サーバーも並べます。手元の既定は `hx --health html` で確認してください
 - `only-features` で定義ジャンプだけに絞り、HTML 用サーバーのホバーや補完と競合しないようにします。テンプレートディレクトリの外の HTML では dwarf-navigator は何も返しません
-- テンプレートで使えるのは定義ジャンプ (`gd`) だけです
+- `.txt` のテンプレートでは定義ジャンプ (`gd`)、ホバー、補完が使えます。`.html` のテンプレートでもホバーと補完を使うなら `only-features = ["goto-definition", "hover", "completion"]` にします (HTML 用サーバーのホバーや補完と重なることがあります)
 
 ### 動作確認
 
@@ -547,14 +575,14 @@ dwarf-navigator-lsp --stdio
   model("User::" . $type);  # ← これはジャンプできません
   ```
 
-- Xslate テンプレートはホバーと補完に対応していません (定義ジャンプのみ)
-
 - テンプレートに渡された変数の渡し元を探せるのは、テンプレート名を文字列で書いているファイルとその親クラスの `will_render` までです。次の場合はジャンプできません
   - 値を組み立てているのが、テンプレート名を書いたファイルとは別のファイル (呼び出し元の Controller など)
-  - Entity / ViewModel をそのまま渡していて、ハッシュキーが無い
+  - 値の展開 (`%$data` など) で渡していて、ハッシュキーが無い
   - `will_render` の閉じ括弧が行頭に無い書き方
 
 - `: include $footer_file` のように変数で指定したテンプレートにはジャンプできません (`$footer_file` の渡し元には飛びます)
+
+- フィールド参照 (`$x.field`) は、値の式を静的にたどれる範囲だけ解決します。SQL を別のメソッドや変数の連結で組み立てている DB の行や、`->map(sub { ... })` の中で別名の変数に足したキー (`$order_item_set->{is_bunch} = 1`)、型が分からないオブジェクトのメソッドはジャンプできません
 
 ## トラブルシューティング
 
@@ -575,6 +603,18 @@ dwarf-navigator-lsp --stdio
 Dwarf 本体と同じく、Perl 5 と同じ条件 (Artistic License 1.0 または GNU GPL 1 以降の選択) で配布します。詳細は [LICENSE](./LICENSE) を参照してください。
 
 ## バージョン履歴
+
+### 0.13.0 (2027-01-01)
+- Xslate テンプレートのフィールド参照 (`$set.price`, `$reservation.shop.name`) から、値を組み立てているハッシュキーの行や Entity / ViewModel の `has` / `sub` へジャンプできるようにした
+- 変数の渡し元が同じ `sub` にも `will_render` にも無いとき、呼び出している `self->method` / `model('X')->method` の中も探すようにした
+- Perl 側のハッシュキーから、その変数を使っているテンプレートの行を参照検索できるようにした (Find References)
+- メソッドの戻り値から Entity のクラスを推定し (`return App::Entity::X->new(...)` までたどる)、`$order.customer.name` のような参照を Entity の `has` に飛ばせるようにした
+- DB の行 (`db->single('table', ...)` とその `get_columns`) のフィールドを、Teng スキーマのカラム定義に飛ばせるようにした
+- `search_by_sql` の結果のフィールドを、SQLBuilder の `select` (カラム一覧・別名・`row_to_json`・`JSON_AGG` のサブクエリ) に飛ばせるようにした
+- include の引数がテンプレート式 (`detail => $detail_view.detail`) のとき、親テンプレートの値をたどって引き継ぐようにした
+- Xslate テンプレートでホバー (ジャンプ先の行を表示) と補完 (`include` のパス、`|` の後の関数とマクロ) を追加
+- ctags の生成対象が `app/lib` 固定で `dwarfNavigator.libBasePath` を見ていなかった問題を修正
+- テンプレートと Perl ファイルの内容をキャッシュし、2 回目以降のジャンプを高速化
 
 ### 0.12.0 (2027-01-01)
 - Xslate テンプレートで、テンプレート内に宣言の無い変数から Perl 側の渡し元へジャンプできるようにした。`render` などの引数 (`name => ...`)、`$data->{name} = ...` の代入、親クラスを含む `will_render`、親テンプレートの include 引数に対応

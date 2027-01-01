@@ -1,7 +1,8 @@
 const path = require('path');
 const fs = require('fs');
 const workspace = require('./core/workspace');
-const { resolveClassFilePath } = require('./utils');
+const { resolveClassFilePath, resolveDslClassFilePath, getWorkspaceConfig } = require('./utils');
+const { buildDslClassFunctionMap } = require('./constants');
 
 function getTemplateRoot() {
     const rootPath = workspace.getRootPath();
@@ -89,7 +90,7 @@ function findTemplatesByName(name) {
     if (fs.existsSync(exact) && fs.statSync(exact).isFile()) return [exact];
 
     const suffix = path.sep + name.split('/').join(path.sep);
-    return listTemplateFiles(root).filter(file => file.endsWith(suffix)).sort();
+    return cachedListing('template', root, listTemplateFiles).filter(file => file.endsWith(suffix)).sort();
 }
 
 function findStringLiteralAt(lineText, character) {
@@ -129,12 +130,7 @@ function findMacro(filePath, lines, name, visited = new Set()) {
         for (const ref of findTemplateReferences(lineText)) {
             const target = resolveTemplatePath(filePath, ref.name);
             if (!target || visited.has(target)) continue;
-            let targetLines;
-            try {
-                targetLines = fs.readFileSync(target, 'utf8').split('\n');
-            } catch (error) {
-                continue;
-            }
+            const targetLines = readLines(target);
             const inherited = findMacro(target, targetLines, name, visited);
             if (inherited) return inherited;
         }
@@ -199,15 +195,9 @@ function findFunctionRegistrations(name) {
     const libDir = path.join(rootPath, workspace.getSetting('libBasePath', 'app/lib'));
 
     const results = [];
-    for (const filePath of listPerlFiles(libDir)) {
-        let content;
-        try {
-            content = fs.readFileSync(filePath, 'utf8');
-        } catch (error) {
-            continue;
-        }
-        if (!content.includes('Text::Xslate')) continue;
-        for (const found of findFunctionRegistrationsInLines(content.split('\n'), name)) {
+    for (const filePath of cachedListing('perl', libDir, listPerlFiles)) {
+        if (!derivedFromFile(filePath, 'usesXslate', lines => lines.some(lineText => lineText.includes('Text::Xslate')))) continue;
+        for (const found of findFunctionRegistrationsInLines(readLines(filePath), name)) {
             results.push({ file: filePath, ...found });
         }
     }
@@ -231,32 +221,76 @@ function findVariableDeclaration(document, name, beforeLine) {
     return null;
 }
 
-function readLines(filePath) {
+const fileCache = new Map();
+const listingCache = new Map();
+const LISTING_TTL_MS = 2000;
+
+function readFileEntry(filePath) {
     try {
-        return fs.readFileSync(filePath, 'utf8').split('\n');
+        const stat = fs.statSync(filePath);
+        const cached = fileCache.get(filePath);
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+        const entry = { mtimeMs: stat.mtimeMs, size: stat.size, lines: fs.readFileSync(filePath, 'utf8').split('\n'), derived: new Map() };
+        fileCache.set(filePath, entry);
+        return entry;
     } catch (error) {
-        return [];
+        fileCache.delete(filePath);
+        return null;
     }
+}
+
+function readLines(filePath) {
+    const entry = readFileEntry(filePath);
+    return entry ? entry.lines : [];
+}
+
+function derivedFromFile(filePath, key, compute) {
+    const entry = readFileEntry(filePath);
+    if (!entry) return compute([]);
+    if (!entry.derived.has(key)) entry.derived.set(key, compute(entry.lines));
+    return entry.derived.get(key);
+}
+
+function cachedListing(kind, dir, list) {
+    const id = `${kind}:${dir}`;
+    const cached = listingCache.get(id);
+    const now = Date.now();
+    if (cached && now - cached.at < LISTING_TTL_MS) return cached.files;
+    const files = list(dir);
+    listingCache.set(id, { at: now, files });
+    return files;
+}
+
+function templateLikeStrings(lines) {
+    const found = [];
+    for (let i = 0; i < lines.length; i++) {
+        STRING_PATTERN.lastIndex = 0;
+        let m;
+        while ((m = STRING_PATTERN.exec(lines[i])) !== null) {
+            if (TEMPLATE_NAME_PATTERN.test(m[2])) found.push({ line: i, name: m[2] });
+        }
+    }
+    return found;
 }
 
 function findIncludingTemplates(filePath) {
     const root = getTemplateRoot();
-    if (!root) return [filePath];
+    if (!root) return [{ file: filePath, lines: readLines(filePath) }];
 
-    const includedBy = new Map();
-    const linesByFile = new Map();
-    for (const template of listTemplateFiles(root)) {
-        const lines = readLines(template);
-        linesByFile.set(template, lines);
-        for (const lineText of lines) {
-            for (const ref of findTemplateReferences(lineText)) {
-                const target = resolveTemplatePath(template, ref.name);
-                if (!target) continue;
-                if (!includedBy.has(target)) includedBy.set(target, new Set());
-                includedBy.get(target).add(template);
+    const includedBy = cachedListing('includedBy', root, () => {
+        const map = new Map();
+        for (const template of cachedListing('template', root, listTemplateFiles)) {
+            for (const lineText of readLines(template)) {
+                for (const ref of findTemplateReferences(lineText)) {
+                    const target = resolveTemplatePath(template, ref.name);
+                    if (!target) continue;
+                    if (!map.has(target)) map.set(target, new Set());
+                    map.get(target).add(template);
+                }
             }
         }
-    }
+        return map;
+    });
 
     const templates = [filePath];
     const visited = new Set(templates);
@@ -267,7 +301,7 @@ function findIncludingTemplates(filePath) {
             templates.push(parent);
         }
     }
-    return templates.map(file => ({ file, lines: linesByFile.get(file) || readLines(file) }));
+    return templates.map(file => ({ file, lines: readLines(file) }));
 }
 
 function findIncludeArgument(templates, name) {
@@ -292,27 +326,21 @@ function findPerlReferences(templateFiles) {
 
     const targets = new Set(templateFiles);
     const relativePaths = templateFiles.map(file => path.relative(templateRoot, file).split(path.sep).join('/'));
-    const allTemplates = new Set(listTemplateFiles(templateRoot));
+    const allTemplates = new Set(cachedListing('template', templateRoot, listTemplateFiles));
 
     const pointsToTarget = (name) => {
-        if (!TEMPLATE_NAME_PATTERN.test(name) || name.startsWith('/') || name.split('/').includes('..')) return false;
+        if (name.startsWith('/') || name.split('/').includes('..')) return false;
         const exact = path.join(templateRoot, name);
         if (allTemplates.has(exact)) return targets.has(exact);
         return relativePaths.some(rel => rel.endsWith('/' + name));
     };
 
     const references = [];
-    for (const filePath of listPerlFiles(libDir)) {
-        const lines = readLines(filePath);
-        const refLines = [];
-        for (let i = 0; i < lines.length; i++) {
-            STRING_PATTERN.lastIndex = 0;
-            let m;
-            while ((m = STRING_PATTERN.exec(lines[i])) !== null) {
-                if (pointsToTarget(m[2])) { refLines.push(i); break; }
-            }
-        }
-        if (refLines.length > 0) references.push({ file: filePath, lines, refLines });
+    for (const filePath of cachedListing('perl', libDir, listPerlFiles)) {
+        const strings = derivedFromFile(filePath, 'templateLikeStrings', templateLikeStrings);
+        if (strings.length === 0) continue;
+        const refLines = [...new Set(strings.filter(s => pointsToTarget(s.name)).map(s => s.line))];
+        if (refLines.length > 0) references.push({ file: filePath, lines: readLines(filePath), refLines });
     }
     return references;
 }
@@ -374,14 +402,199 @@ function findWillRenderAssignments(startFiles, key, name) {
     return results;
 }
 
+function findSubRegion(file, name, visited = new Set()) {
+    if (!file || visited.has(file)) return null;
+    visited.add(file);
+    const lines = readLines(file);
+    const start = lines.findIndex(lineText => new RegExp(`^sub\\s+${name}\\b`).test(lineText));
+    if (start >= 0) return subRegionAt(file, lines, start);
+    for (const parent of findParentClassFiles(lines)) {
+        const found = findSubRegion(parent, name, visited);
+        if (found) return found;
+    }
+    return null;
+}
+
+function subRegionAt(file, lines, start) {
+    let end = start;
+    while (end + 1 < lines.length && !/^\}/.test(lines[end])) end++;
+    return { kind: 'region', file, lines, from: start, to: end };
+}
+
+function getDslClassMap() {
+    return buildDslClassFunctionMap((getWorkspaceConfig() || {}).appPrefix || 'App');
+}
+
+function findCalleeRegions(region) {
+    const dslMap = getDslClassMap();
+    const selfCall = /(?:\bself|\$self|\$class|__PACKAGE__)\s*->\s*(\w+)\s*\(/g;
+    const dslCall = new RegExp(`\\b(${Object.keys(dslMap).join('|')})\\(\\s*['"]([\\w:]+)['"]\\s*\\)\\s*->\\s*(\\w+)`, 'g');
+    const regions = [];
+    const seen = new Set();
+    const add = (found) => {
+        if (!found) return;
+        const id = `${found.file}:${found.from}`;
+        if (seen.has(id) || (found.file === region.file && found.from === region.from)) return;
+        seen.add(id);
+        regions.push(found);
+    };
+    for (let i = region.from; i <= region.to; i++) {
+        for (const m of region.lines[i].matchAll(selfCall)) add(findSubRegion(region.file, m[1]));
+        for (const m of region.lines[i].matchAll(dslCall)) add(findSubRegion(resolveDslClassFilePath(dslMap[m[1]], m[2]), m[3]));
+    }
+    return regions;
+}
+
+const CALLEE_DEPTH = 3;
+
+function findKeyInCallees(startRegions, key, name) {
+    const results = [];
+    const visited = new Set(startRegions.map(region => `${region.file}:${region.from}`));
+    let current = startRegions;
+    for (let depth = 0; depth < CALLEE_DEPTH && current.length > 0; depth++) {
+        const next = [];
+        for (const region of current) {
+            for (const callee of findCalleeRegions(region)) {
+                const id = `${callee.file}:${callee.from}`;
+                if (visited.has(id)) continue;
+                visited.add(id);
+                next.push(callee);
+                for (let i = callee.from; i <= callee.to; i++) {
+                    const m = callee.lines[i].match(key);
+                    if (m) results.push({ file: callee.file, line: i, character: callee.lines[i].indexOf(name, m.index) });
+                }
+            }
+        }
+        if (results.length > 0) return results;
+        current = next;
+    }
+    return results;
+}
+
+function findHashKeyAt(lineText, character) {
+    const patterns = [
+        /(?:^|[\s{,(])(['"]?)(\w+)\1\s*=>/g,
+        /\{\s*(['"]?)(\w+)\1\s*\}\s*(?:\|\||\/\/)?=(?![=~])/g,
+    ];
+    for (const pattern of patterns) {
+        let m;
+        while ((m = pattern.exec(lineText)) !== null) {
+            const start = lineText.indexOf(m[2], m.index);
+            if (character >= start && character <= start + m[2].length) return m[2];
+        }
+    }
+    return null;
+}
+
+function findTemplateUsages(perlFile, line, name) {
+    const root = getTemplateRoot();
+    if (!root) return [];
+    const usage = new RegExp(`\\$${escapeRegExp(name)}\\b`, 'g');
+
+    const results = [];
+    for (const template of cachedListing('template', root, listTemplateFiles)) {
+        const lines = readLines(template);
+        const document = { lineAt: n => ({ text: lines[n] }) };
+        const found = [];
+        for (let i = 0; i < lines.length; i++) {
+            for (const m of lines[i].matchAll(usage)) {
+                if (!findVariableDeclaration(document, name, i)) found.push({ file: template, line: i, character: m.index + 1 });
+            }
+        }
+        if (found.length === 0) continue;
+        if (!findPassedVariable(template, name).some(p => p.file === perlFile && p.line === line)) continue;
+        results.push(...found);
+    }
+    return results;
+}
+
+function listIncludeCandidates(filePath) {
+    const root = getTemplateRoot();
+    if (!root || !isTemplateFile(filePath)) return [];
+    const templates = cachedListing('template', root, listTemplateFiles);
+
+    const candidates = [];
+    const seen = new Set();
+    let dir = path.dirname(filePath);
+    for (let distance = 0; ; distance++) {
+        for (const template of templates) {
+            if (template === filePath || !isInside(dir, template)) continue;
+            const name = path.relative(dir, template).split(path.sep).join('/');
+            if (seen.has(name)) continue;
+            seen.add(name);
+            candidates.push({ name, distance });
+        }
+        if (dir === root || !isInside(root, dir)) break;
+        dir = path.dirname(dir);
+    }
+    return candidates;
+}
+
+function listMacros(filePath, lines, visited = new Set()) {
+    if (visited.has(filePath)) return [];
+    visited.add(filePath);
+    const names = [];
+    for (const lineText of lines) {
+        const m = lineText.match(/\bmacro\s+(\w+)/);
+        if (m) names.push(m[1]);
+        for (const ref of findTemplateReferences(lineText)) {
+            const target = resolveTemplatePath(filePath, ref.name);
+            if (target) names.push(...listMacros(target, readLines(target), visited));
+        }
+    }
+    return names;
+}
+
+function listFunctionNamesInLines(lines) {
+    const names = [];
+    const blockStart = /\bfunction\b\s*\}?\s*(?:=>|\|\|=|=)\s*\{/;
+    let depth = 0;
+    for (const lineText of lines) {
+        let scanFrom = 0;
+        if (depth === 0) {
+            const start = lineText.match(blockStart);
+            if (!start) continue;
+            scanFrom = start.index + start[0].length;
+            depth = 1;
+        }
+        let topLevel = '';
+        for (const ch of lineText.substring(scanFrom)) {
+            if (ch === '}' || ch === ')' || ch === ']') depth--;
+            if (depth <= 0) break;
+            topLevel += depth === 1 ? ch : ' ';
+            if (ch === '{' || ch === '(' || ch === '[') depth++;
+        }
+        if (depth < 0) depth = 0;
+        for (const m of topLevel.matchAll(/(?:^|[\s{,])(['"]?)(\w+)\1\s*=>/g)) names.push(m[2]);
+    }
+    return names;
+}
+
+function listRegisteredFunctions() {
+    const rootPath = workspace.getRootPath();
+    if (!rootPath) return [];
+    const libDir = path.join(rootPath, workspace.getSetting('libBasePath', 'app/lib'));
+
+    const results = [];
+    for (const filePath of cachedListing('perl', libDir, listPerlFiles)) {
+        if (!derivedFromFile(filePath, 'usesXslate', lines => lines.some(lineText => lineText.includes('Text::Xslate')))) continue;
+        for (const name of derivedFromFile(filePath, 'functionNames', listFunctionNamesInLines)) results.push({ name, file: filePath });
+    }
+    return results;
+}
+
+function hashKeyPattern(name) {
+    const escaped = escapeRegExp(name);
+    return new RegExp(`(?:^|[\\s{,(])['"]?${escaped}['"]?\\s*=>|\\{\\s*['"]?${escaped}['"]?\\s*\\}\\s*(?:\\|\\||//)?=(?![=~])`);
+}
+
 function findPassedVariable(filePath, name) {
     const templates = findIncludingTemplates(filePath);
 
     const includeArg = findIncludeArgument(templates.filter(t => t.file !== filePath), name);
     if (includeArg) return [includeArg];
 
-    const escaped = escapeRegExp(name);
-    const key = new RegExp(`(?:^|[\\s{,(])['"]?${escaped}['"]?\\s*=>|\\{\\s*['"]?${escaped}['"]?\\s*\\}\\s*(?:\\|\\||//)?=(?![=~])`);
+    const key = hashKeyPattern(name);
 
     const sameSub = [];
     const fileWide = [];
@@ -404,7 +617,16 @@ function findPassedVariable(filePath, name) {
         seen.add(id);
         return true;
     });
-    return preferred.length > 0 ? preferred : fileWide;
+    if (preferred.length > 0) return preferred;
+
+    const startRegions = [];
+    for (const { file, lines, refLines } of references) {
+        for (const start of new Set(refLines.map(i => findEnclosingSub(lines, i)))) {
+            if (start >= 0) startRegions.push(subRegionAt(file, lines, start));
+        }
+    }
+    const inCallees = findKeyInCallees(startRegions, key, name);
+    return inCallees.length > 0 ? inCallees : fileWide;
 }
 
 module.exports = {
@@ -420,4 +642,16 @@ module.exports = {
     findFunctionRegistrationsInLines,
     findVariableDeclaration,
     findPassedVariable,
+    hashKeyPattern,
+    findHashKeyAt,
+    findTemplateUsages,
+    listIncludeCandidates,
+    listMacros,
+    listRegisteredFunctions,
+    readLines,
+    findParentClassFiles,
+    findEnclosingSub,
+    findSubRegion,
+    findCalleeRegions,
+    getDslClassMap,
 };

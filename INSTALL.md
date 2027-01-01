@@ -72,6 +72,7 @@
    - `model('Auth')` の `'Auth'` 上で `gd` → `lib/App/Model/Auth.pm` にジャンプ
    - `space + k` でホバー情報が表示される
    - テンプレートで `: include "..."` の文字列上で `gd` → そのテンプレートが開く
+   - テンプレートに渡しているハッシュキー (`state => $state`) の上で `gr` → 使っているテンプレートの行が出る
    - `hx --health perl` で `dwarf-navigator` が検出されている
 
 チェックアウトしたソースから使う場合は、ルートで `npm install` した上で `command = "node"`, `args = ["/path/to/dwarf-navigator/server/server.js", "--stdio"]` と書きます。

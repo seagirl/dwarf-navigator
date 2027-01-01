@@ -18,6 +18,9 @@ const DwarfModelDefinitionProvider = require('../providers/definitionProvider');
 const DwarfModelHoverProvider = require('../providers/hoverProvider');
 const DwarfModelCompletionProvider = require('../providers/completionProvider');
 const XslateDefinitionProvider = require('../providers/xslateDefinitionProvider');
+const XslateHoverProvider = require('../providers/xslateHoverProvider');
+const XslateCompletionProvider = require('../providers/xslateCompletionProvider');
+const XslateReferenceProvider = require('../providers/xslateReferenceProvider');
 const xslate = require('../xslate');
 
 const SECTION = 'dwarfNavigator';
@@ -77,6 +80,9 @@ const definitionProvider = new DwarfModelDefinitionProvider();
 const hoverProvider = new DwarfModelHoverProvider();
 const completionProvider = new DwarfModelCompletionProvider();
 const xslateDefinitionProvider = new XslateDefinitionProvider();
+const xslateHoverProvider = new XslateHoverProvider();
+const xslateCompletionProvider = new XslateCompletionProvider();
+const xslateReferenceProvider = new XslateReferenceProvider();
 
 connection.onInitialize((params) => {
     const folder = params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? null;
@@ -94,8 +100,9 @@ connection.onInitialize((params) => {
                 save: true,
             },
             definitionProvider: true,
+            referencesProvider: true,
             hoverProvider: true,
-            completionProvider: { triggerCharacters: ["'", '"', '>'] },
+            completionProvider: { triggerCharacters: ["'", '"', '>', '|', '/'] },
         },
         serverInfo: { name: 'dwarf-navigator', version: require('../package.json').version },
     };
@@ -122,13 +129,24 @@ connection.onDefinition((params) => {
     return lsp.toDefinition(definitionProvider.provideDefinition(doc, params.position));
 });
 
+connection.onReferences((params) => {
+    if (toTemplateDocument(params.textDocument.uri)) return null;
+    const doc = toCoreDocument(params.textDocument.uri);
+    if (!doc) return null;
+    return lsp.toReferences(xslateReferenceProvider.provideReferences(doc, params.position));
+});
+
 connection.onHover((params) => {
+    const hoverTemplate = toTemplateDocument(params.textDocument.uri);
+    if (hoverTemplate) return lsp.toHover(xslateHoverProvider.provideHover(hoverTemplate, params.position));
     const doc = toCoreDocument(params.textDocument.uri);
     if (!doc) return null;
     return lsp.toHover(hoverProvider.provideHover(doc, params.position));
 });
 
 connection.onCompletion((params) => {
+    const completionTemplate = toTemplateDocument(params.textDocument.uri);
+    if (completionTemplate) return lsp.toCompletionItems(xslateCompletionProvider.provideCompletionItems(completionTemplate, params.position));
     const doc = toCoreDocument(params.textDocument.uri);
     if (!doc) return null;
     return lsp.toCompletionItems(completionProvider.provideCompletionItems(doc, params.position));

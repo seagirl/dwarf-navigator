@@ -7,6 +7,7 @@ const COMPLETION_KINDS = {
     keyword: vscode.CompletionItemKind.Keyword,
     property: vscode.CompletionItemKind.Property,
     variable: vscode.CompletionItemKind.Variable,
+    file: vscode.CompletionItemKind.File,
 };
 
 function toLocation(loc) {
@@ -51,6 +52,15 @@ class DefinitionAdapter {
     }
 }
 
+class ReferenceAdapter {
+    constructor(provider) { this.provider = provider; }
+    provideReferences(document, position) {
+        const result = this.provider.provideReferences(document, position);
+        if (!result) return null;
+        return (Array.isArray(result) ? result : [result]).map(toLocation);
+    }
+}
+
 class HoverAdapter {
     constructor(provider) { this.provider = provider; }
     provideHover(document, position) {
@@ -65,4 +75,4 @@ class CompletionAdapter {
     }
 }
 
-module.exports = { DefinitionAdapter, HoverAdapter, CompletionAdapter, toDefinition, toHover, toCompletionItems };
+module.exports = { DefinitionAdapter, ReferenceAdapter, HoverAdapter, CompletionAdapter, toDefinition, toHover, toCompletionItems };

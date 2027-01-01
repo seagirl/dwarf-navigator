@@ -1,5 +1,6 @@
 const { location } = require('../core/results');
 const xslate = require('../xslate');
+const xslateFields = require('../xslateFields');
 
 class XslateDefinitionProvider {
     provideDefinition(document, position) {
@@ -10,6 +11,12 @@ class XslateDefinitionProvider {
         if (ref) {
             const target = xslate.resolveTemplatePath(filePath, ref.name);
             return target ? location(target, 0, 0) : null;
+        }
+
+        const chain = xslateFields.findFieldChainAt(lineText, position.character);
+        if (chain) {
+            const fields = xslateFields.findFieldDefinition(document, chain.root, chain.path, position.line);
+            return fields.length > 0 ? fields.map(f => location(f.file, f.line, f.character)) : null;
         }
 
         const wordRange = document.getWordRangeAtPosition(position, /\w+/);

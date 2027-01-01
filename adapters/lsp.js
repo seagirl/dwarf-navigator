@@ -2,6 +2,7 @@ const { pathToFileURL, fileURLToPath } = require('url');
 
 const COMPLETION_KINDS = {
     text: 1,
+    file: 17,
     method: 2,
     function: 3,
     field: 5,
@@ -38,6 +39,11 @@ function toDefinition(result) {
     return Array.isArray(result) ? result.map(toLocation) : toLocation(result);
 }
 
+function toReferences(result) {
+    if (!result) return null;
+    return (Array.isArray(result) ? result : [result]).map(toLocation);
+}
+
 function toHover(result) {
     if (!result) return null;
     return { contents: { kind: 'markdown', value: result.markdown } };
@@ -62,4 +68,4 @@ function toCompletionItems(result) {
     return result.map(toCompletionItem);
 }
 
-module.exports = { toUri, toFsPath, toDefinition, toHover, toCompletionItems };
+module.exports = { toUri, toFsPath, toDefinition, toReferences, toHover, toCompletionItems };

@@ -12,9 +12,12 @@ const DwarfModelDefinitionProvider = require('./providers/definitionProvider');
 const DwarfModelHoverProvider = require('./providers/hoverProvider');
 const DwarfModelCompletionProvider = require('./providers/completionProvider');
 const XslateDefinitionProvider = require('./providers/xslateDefinitionProvider');
+const XslateHoverProvider = require('./providers/xslateHoverProvider');
+const XslateCompletionProvider = require('./providers/xslateCompletionProvider');
+const XslateReferenceProvider = require('./providers/xslateReferenceProvider');
 const ctagsManager = require('./ctagsManager');
 const workspace = require('./core/workspace');
-const { DefinitionAdapter, HoverAdapter, CompletionAdapter } = require('./adapters/vscode');
+const { DefinitionAdapter, ReferenceAdapter, HoverAdapter, CompletionAdapter } = require('./adapters/vscode');
 
 const PERL_SELECTOR = { scheme: 'file', language: 'perl' };
 
@@ -29,7 +32,8 @@ function activate(context) {
     context.subscriptions.push(
         vscode.languages.registerDefinitionProvider(PERL_SELECTOR, new DefinitionAdapter(new DwarfModelDefinitionProvider())),
         vscode.languages.registerHoverProvider(PERL_SELECTOR, new HoverAdapter(new DwarfModelHoverProvider())),
-        vscode.languages.registerCompletionItemProvider(PERL_SELECTOR, new CompletionAdapter(new DwarfModelCompletionProvider()), "'", '"', '>')
+        vscode.languages.registerCompletionItemProvider(PERL_SELECTOR, new CompletionAdapter(new DwarfModelCompletionProvider()), "'", '"', '>'),
+        vscode.languages.registerReferenceProvider(PERL_SELECTOR, new ReferenceAdapter(new XslateReferenceProvider()))
     );
 
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
@@ -37,7 +41,9 @@ function activate(context) {
         const templateBasePath = workspace.getSetting('templateBasePath', 'app/tmpl');
         const templateSelector = { scheme: 'file', pattern: new vscode.RelativePattern(workspaceFolder, `${templateBasePath}/**`) };
         context.subscriptions.push(
-            vscode.languages.registerDefinitionProvider(templateSelector, new DefinitionAdapter(new XslateDefinitionProvider()))
+            vscode.languages.registerDefinitionProvider(templateSelector, new DefinitionAdapter(new XslateDefinitionProvider())),
+            vscode.languages.registerHoverProvider(templateSelector, new HoverAdapter(new XslateHoverProvider())),
+            vscode.languages.registerCompletionItemProvider(templateSelector, new CompletionAdapter(new XslateCompletionProvider()), "'", '"', '|', '/')
         );
     }
 

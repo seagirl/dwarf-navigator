@@ -94,7 +94,7 @@ function generateTags(append = false, targetFile = null) {
         isGenerating = true;
 
         const tagFilePath = getTagFilePath();
-        const libPath = path.join(root, 'app/lib');
+        const libPath = libBasePath;
         const localLibPath = path.join(root, 'app/local/lib/perl5');
 
         const ctagsPath = config.path;
